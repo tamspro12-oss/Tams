@@ -28,7 +28,6 @@ export interface MobileUmrahCostCardsProps {
   makkahHotels: HotelEntry[];
   madinahHotels: HotelEntry[];
   hotelCurrency: string;
-  isPresetLocked: boolean;
   addMakkahHotel: () => void;
   addMadinahHotel: () => void;
   updateHotel: (id: string, field: keyof HotelEntry, value: any) => void;
@@ -129,7 +128,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
     makkahHotels,
     madinahHotels,
     hotelCurrency,
-    isPresetLocked,
     addMakkahHotel,
     addMadinahHotel,
     updateHotel,
@@ -217,7 +215,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         onChange={e => updateHotel(hotel.id, "name", e.target.value)}
                         placeholder={defaultLabel}
                         className="h-8 text-xs font-semibold"
-                        disabled={isPresetLocked}
                       />
                     ) : (
                       <span className="text-xs font-bold text-slate-900">{hotel.name || defaultLabel}</span>
@@ -228,7 +225,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         variant="ghost"
                         size="sm"
                         className="h-8 w-8 p-0 text-destructive hover:text-destructive shrink-0"
-                        disabled={isPresetLocked}
                         title="Remove hotel"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -242,7 +238,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       <MobileSharingTypeSelect
                         value={hotel.sharingType}
                         onChange={v => updateHotel(hotel.id, "sharingType", v)}
-                        disabled={isPresetLocked}
                       />
                     </div>
                     <div className="space-y-1">
@@ -250,7 +245,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       <MobileRateModeSelect
                         value={hotel.rateMode}
                         onChange={v => updateHotel(hotel.id, "rateMode", v)}
-                        disabled={isPresetLocked}
                       />
                     </div>
                   </div>
@@ -266,7 +260,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         onChange={e => updateHotel(hotel.id, "nights", e.target.value)}
                         placeholder="Nights"
                         className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums"
-                        disabled={isPresetLocked}
                       />
                     </div>
                     <div className="space-y-1">
@@ -280,12 +273,10 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                           onChange={e => updateHotel(hotel.id, "rate", e.target.value)}
                           placeholder="0.00"
                           className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums flex-1"
-                          disabled={isPresetLocked}
                         />
                         <Select
                           value={hotel.currency || "SAR"}
                           onValueChange={v => updateHotel(hotel.id, "currency", v)}
-                          disabled={isPresetLocked}
                         >
                           <SelectTrigger className="h-11 min-h-[44px] w-20 text-xs font-semibold bg-white ring-1 ring-slate-300">
                             <SelectValue />
@@ -310,7 +301,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
               variant="outline"
               size="sm"
               className="w-full h-9 min-h-[36px] text-xs gap-1.5 border-dashed border-emerald-300 text-emerald-800 bg-emerald-50/50 hover:bg-emerald-100"
-              disabled={isPresetLocked}
             >
               <Plus className="w-3.5 h-3.5" />
               {makkahHotels.length === 1 ? "Add Multiple Makkah Hotels" : "Add Another Makkah Hotel"}
@@ -357,7 +347,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         onChange={e => updateHotel(hotel.id, "name", e.target.value)}
                         placeholder={defaultLabel}
                         className="h-8 text-xs font-semibold"
-                        disabled={isPresetLocked}
                       />
                     ) : (
                       <span className="text-xs font-bold text-slate-900">{hotel.name || defaultLabel}</span>
@@ -368,7 +357,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         variant="ghost"
                         size="sm"
                         className="h-8 w-8 p-0 text-destructive hover:text-destructive shrink-0"
-                        disabled={isPresetLocked}
                         title="Remove hotel"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -382,7 +370,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       <MobileSharingTypeSelect
                         value={hotel.sharingType}
                         onChange={v => updateHotel(hotel.id, "sharingType", v)}
-                        disabled={isPresetLocked}
                       />
                     </div>
                     <div className="space-y-1">
@@ -390,7 +377,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       <MobileRateModeSelect
                         value={hotel.rateMode}
                         onChange={v => updateHotel(hotel.id, "rateMode", v)}
-                        disabled={isPresetLocked}
                       />
                     </div>
                   </div>
@@ -406,7 +392,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                         onChange={e => updateHotel(hotel.id, "nights", e.target.value)}
                         placeholder="Nights"
                         className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums"
-                        disabled={isPresetLocked}
                       />
                     </div>
                     <div className="space-y-1">
@@ -420,12 +405,10 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                           onChange={e => updateHotel(hotel.id, "rate", e.target.value)}
                           placeholder="0.00"
                           className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums flex-1"
-                          disabled={isPresetLocked}
                         />
                         <Select
                           value={hotel.currency || "SAR"}
                           onValueChange={v => updateHotel(hotel.id, "currency", v)}
-                          disabled={isPresetLocked}
                         >
                           <SelectTrigger className="h-11 min-h-[44px] w-20 text-xs font-semibold bg-white ring-1 ring-slate-300">
                             <SelectValue />
@@ -450,7 +433,6 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
               variant="outline"
               size="sm"
               className="w-full h-9 min-h-[36px] text-xs gap-1.5 border-dashed border-emerald-300 text-emerald-800 bg-emerald-50/50 hover:bg-emerald-100"
-              disabled={isPresetLocked}
             >
               <Plus className="w-3.5 h-3.5" />
               {madinahHotels.length === 1 ? "Add Multiple Madinah Hotels" : "Add Another Madinah Hotel"}
@@ -493,9 +475,8 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             onChange={e => setVisaFee(e.target.value)}
             className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums"
             placeholder="0.00"
-            disabled={isPresetLocked}
           />
-          <MobileCurrencySelect value={visaCurrency} onChange={setVisaCurrency} disabled={isPresetLocked} />
+          <MobileCurrencySelect value={visaCurrency} onChange={setVisaCurrency} />
         </div>
       </div>
 
@@ -512,12 +493,10 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             onChange={e => setTransport(e.target.value)}
             className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums p-1"
             placeholder="0.00"
-            disabled={isPresetLocked}
           />
           <MobileCurrencySelect
             value={transportCurrency}
             onChange={setTransportCurrency}
-            disabled={isPresetLocked}
             className="h-10 min-h-[40px] text-xs"
           />
           <span className="text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-300 block text-center truncate">
@@ -536,12 +515,10 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             onChange={e => setZiyarat(e.target.value)}
             className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums p-1"
             placeholder="0.00"
-            disabled={isPresetLocked}
           />
           <MobileCurrencySelect
             value={ziyaratCurrency}
             onChange={setZiyaratCurrency}
-            disabled={isPresetLocked}
             className="h-10 min-h-[40px] text-xs"
           />
           <span className="text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-300 block text-center truncate">
@@ -560,12 +537,10 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             onChange={e => setFood(e.target.value)}
             className="h-11 min-h-[44px] text-center font-bold text-base bg-white ring-1 ring-slate-300 text-slate-900 rounded-lg tabular-nums p-1"
             placeholder="0.00"
-            disabled={isPresetLocked}
           />
           <MobileCurrencySelect
             value={foodCurrency}
             onChange={setFoodCurrency}
-            disabled={isPresetLocked}
             className="h-10 min-h-[40px] text-xs"
           />
           <span className="text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-300 block text-center truncate">

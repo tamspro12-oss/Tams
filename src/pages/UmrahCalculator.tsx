@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
 import { useNavigate } from "react-router-dom";
 import { Input } from "@/components/ui/input";
@@ -13,22 +13,16 @@ import {
   Plus,
   Minus,
   Trash2,
-  Package,
-  PlusCircle,
   FileDown,
   FileText,
   CheckCircle2,
   Copy,
-  Info,
-  Unlock,
   ArrowRight,
   ChevronRight,
   AlertTriangle,
 } from "lucide-react";
 import { exportUmrahSummaryPdf } from "@/lib/umrahSummaryPdf";
-import { useAgency } from "@/hooks/useAgency";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
-import { loadAgencyTemplate, saveAgencyTemplate } from "@/lib/agencyTemplates";
 import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -54,7 +48,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Label } from "@/components/ui/label";
 import { MobileUmrahCostCards } from "@/components/MobileUmrahCostCards";
 
 // Rate mode: "sharing" = per person rate, "room" = room rate divided by occupancy
@@ -79,17 +72,6 @@ export interface HotelEntry {
   rate: string;
   nights: string;
   currency?: string;
-}
-
-interface PresetPackage {
-  id: string;
-  name: string;
-  makkahHotels: Omit<HotelEntry, "id" | "city">[];
-  madinahHotels: Omit<HotelEntry, "id" | "city">[];
-  visaFee?: string;
-  transport?: string;
-  ziyarat?: string;
-  food?: string;
 }
 
 const createDefaultHotels = (): HotelEntry[] => [
@@ -126,55 +108,10 @@ interface CalculationResult {
   totalPassengers: number;
 }
 
-// Default presets (read-only templates)
-const DEFAULT_PRESETS: PresetPackage[] = [
-  {
-    id: "package1",
-    name: "Package 1 (Standard)",
-    makkahHotels: [{ name: "Standard Hotel Makkah", sharingType: "Sharing", rateMode: "sharing", rate: "150", nights: "12" }],
-    madinahHotels: [{ name: "Standard Hotel Madinah", sharingType: "Sharing", rateMode: "sharing", rate: "120", nights: "8" }],
-    visaFee: "0",
-    transport: "0",
-    ziyarat: "0",
-    food: "0",
-  },
-  {
-    id: "package2",
-    name: "Package 2 (3-Star)",
-    makkahHotels: [{ name: "3-Star Hotel Makkah", sharingType: "Sharing", rateMode: "sharing", rate: "250", nights: "12" }],
-    madinahHotels: [{ name: "3-Star Hotel Madinah", sharingType: "Sharing", rateMode: "sharing", rate: "200", nights: "8" }],
-    visaFee: "0",
-    transport: "0",
-    ziyarat: "0",
-    food: "0",
-  },
-  {
-    id: "package3",
-    name: "Package 3 (4-Star)",
-    makkahHotels: [{ name: "4-Star Hotel Makkah", sharingType: "Sharing", rateMode: "sharing", rate: "450", nights: "12" }],
-    madinahHotels: [{ name: "4-Star Hotel Madinah", sharingType: "Sharing", rateMode: "sharing", rate: "380", nights: "8" }],
-    visaFee: "0",
-    transport: "0",
-    ziyarat: "0",
-    food: "0",
-  },
-  {
-    id: "package4",
-    name: "Package 4 (5-Star)",
-    makkahHotels: [{ name: "5-Star Hotel Makkah", sharingType: "Sharing", rateMode: "sharing", rate: "800", nights: "12" }],
-    madinahHotels: [{ name: "5-Star Hotel Madinah", sharingType: "Sharing", rateMode: "sharing", rate: "650", nights: "8" }],
-    visaFee: "0",
-    transport: "0",
-    ziyarat: "0",
-    food: "0",
-  },
-];
-
 const SHARING_TYPES = ["Sharing", "Quint", "Quad", "Triple", "Double"] as const;
 
 export default function UmrahCalculator() {
   const navigate = useNavigate();
-  const { data: agency } = useAgency();
   const { getBrandingAsync } = useAgencyBranding();
 
   // Exchange Rate
@@ -250,35 +187,9 @@ export default function UmrahCalculator() {
     });
   };
 
-  // Presets
-  const [selectedPreset, setSelectedPreset] = useState<string>("");
-  const [isPresetLocked, setIsPresetLocked] = useState(false);
-  const [customPresets, setCustomPresets] = useState<PresetPackage[]>([]);
-  const [showAddPresetDialog, setShowAddPresetDialog] = useState(false);
-  const [newPresetName, setNewPresetName] = useState("");
-
   // Confirmation & Mobile Sheets
   const [showResetConfirmDialog, setShowResetConfirmDialog] = useState(false);
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
-  const [mobilePresetSheetOpen, setMobilePresetSheetOpen] = useState(false);
-
-  // Load custom presets (DB first, localStorage fallback + auto-migration)
-  useEffect(() => {
-    let active = true;
-    void loadAgencyTemplate<PresetPackage[]>("umrah_custom_presets", agency?.id).then(
-      (result) => {
-        if (!active) return;
-        if (Array.isArray(result.data)) {
-          setCustomPresets(result.data);
-        } else if (result.errorMessage) {
-          toast.error(result.errorMessage);
-        }
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [agency?.id]);
 
   // Charges
   const [visaFee, setVisaFee] = useState("0");
@@ -322,130 +233,6 @@ export default function UmrahCalculator() {
   }, [sarToPkrRate]);
 
   const generateId = () => Math.random().toString(36).substr(2, 9);
-
-  // Presets list
-  const allPresets = useMemo(() => [...DEFAULT_PRESETS, ...customPresets], [customPresets]);
-
-  const applyPreset = (presetId: string) => {
-    if (presetId === "none") {
-      setSelectedPreset("none");
-      setIsPresetLocked(false);
-      setHotels(createDefaultHotels());
-      return;
-    }
-    if (presetId === "__add_new__") {
-      setShowAddPresetDialog(true);
-      return;
-    }
-
-    const preset = allPresets.find(p => p.id === presetId);
-    if (!preset) return;
-
-    const newHotels: HotelEntry[] = [
-      ...preset.makkahHotels.map((h, i) => ({
-        ...h,
-        id: generateId(),
-        city: "makkah" as const,
-        name: h.name || `Makkah Hotel ${i + 1}`,
-      })),
-      ...preset.madinahHotels.map((h, i) => ({
-        ...h,
-        id: generateId(),
-        city: "madinah" as const,
-        name: h.name || `Madinah Hotel ${i + 1}`,
-      })),
-    ];
-
-    setHotels(newHotels);
-    if (preset.visaFee !== undefined) setVisaFee(preset.visaFee);
-    if (preset.transport !== undefined) setTransport(preset.transport);
-    if (preset.ziyarat !== undefined) setZiyarat(preset.ziyarat);
-    if (preset.food !== undefined) setFood(preset.food);
-
-    setSelectedPreset(presetId);
-    setIsPresetLocked(true);
-    toast.success(`${preset.name} applied! Ticket, service charges & passengers remain editable.`);
-  };
-
-  const unlockPreset = () => {
-    setIsPresetLocked(false);
-    setSelectedPreset("");
-    toast.info("Preset unlocked - all fields are now editable");
-  };
-
-  const saveAsPreset = async () => {
-    if (!newPresetName.trim()) {
-      toast.error("Please enter a preset name");
-      return;
-    }
-
-    const mHotels = hotels.filter(h => h.city === "makkah");
-    const mdHotels = hotels.filter(h => h.city === "madinah");
-
-    const newPreset: PresetPackage = {
-      id: `custom_${Date.now()}`,
-      name: newPresetName.trim(),
-      makkahHotels: mHotels.map(h => ({
-        name: h.name,
-        sharingType: h.sharingType,
-        rateMode: h.rateMode,
-        rate: h.rate,
-        nights: h.nights,
-      })),
-      madinahHotels: mdHotels.map(h => ({
-        name: h.name,
-        sharingType: h.sharingType,
-        rateMode: h.rateMode,
-        rate: h.rate,
-        nights: h.nights,
-      })),
-      visaFee: visaFee || undefined,
-      transport: transport || undefined,
-      ziyarat: ziyarat || undefined,
-      food: food || undefined,
-    };
-
-    const updatedPresets = [...customPresets, newPreset];
-    setCustomPresets(updatedPresets);
-    const saveResult = await saveAgencyTemplate(
-      "umrah_custom_presets",
-      updatedPresets,
-      agency?.id
-    );
-    if (!saveResult.ok) {
-      toast.error(saveResult.errorMessage || "Could not save preset to cloud. Kept local copy.");
-      return;
-    }
-    setNewPresetName("");
-    setShowAddPresetDialog(false);
-    toast.success(
-      saveResult.savedToDb
-        ? `Preset "${newPreset.name}" saved successfully!`
-        : `Preset "${newPreset.name}" saved locally (pending server sync).`
-    );
-  };
-
-  const deleteCustomPreset = async (presetId: string) => {
-    const previousPresets = customPresets;
-    const updatedPresets = customPresets.filter(p => p.id !== presetId);
-    setCustomPresets(updatedPresets);
-    const saveResult = await saveAgencyTemplate(
-      "umrah_custom_presets",
-      updatedPresets,
-      agency?.id
-    );
-    if (!saveResult.ok) {
-      setCustomPresets(previousPresets);
-      await saveAgencyTemplate("umrah_custom_presets", previousPresets, agency?.id);
-      toast.error(saveResult.errorMessage || "Could not delete preset right now. Please try again.");
-      return;
-    }
-    if (selectedPreset === presetId) {
-      setSelectedPreset("none");
-      setIsPresetLocked(false);
-    }
-    toast.success("Preset deleted");
-  };
 
   // Calculation formulas
   const getHotelCostPerPerson = useCallback((rate: number, nights: number, rateMode: RateMode, sharingType: string): number => {
@@ -550,8 +337,6 @@ export default function UmrahCalculator() {
     setDepartureDate(undefined);
     setHotels(createDefaultHotels());
     setHotelCurrency("SAR");
-    setSelectedPreset("none");
-    setIsPresetLocked(false);
     setVisaFee("0");
     setVisaCurrency("SAR");
     setTicketCost("");
@@ -579,7 +364,6 @@ export default function UmrahCalculator() {
       departureDate: departureDate?.toISOString(),
       hotels,
       hotelCurrency,
-      selectedPreset,
       visaFee,
       visaCurrency,
       ticketCost,
@@ -608,7 +392,6 @@ export default function UmrahCalculator() {
     departureDate,
     hotels,
     hotelCurrency,
-    selectedPreset,
     visaFee,
     visaCurrency,
     ticketCost,
@@ -679,7 +462,6 @@ export default function UmrahCalculator() {
         setHotels(restored);
       }
 
-      setSelectedPreset(data.selectedPreset || "");
       setVisaFee(data.visaFee || "");
       setVisaCurrency(data.visaCurrency || "SAR");
       setTicketCost(data.ticketCost || "");
@@ -768,12 +550,10 @@ export default function UmrahCalculator() {
       nights: h.nights,
       currency: hotelCurrency,
     }));
-    const presetName = allPresets.find(p => p.id === selectedPreset)?.name;
     try {
       const branding = await getBrandingAsync();
       exportUmrahSummaryPdf({
         branding,
-        packageName: presetName,
         arrivalDate: arrivalDate || null,
         departureDate: departureDate || null,
         sarToPkrRate,
@@ -804,9 +584,8 @@ export default function UmrahCalculator() {
 
   const handleCopyQuote = () => {
     if (!result) return;
-    const presetName = allPresets.find(p => p.id === selectedPreset)?.name;
     const lines = [
-      `🕋 Umrah Package Quotation ${presetName ? `(${presetName})` : ""}`,
+      `🕋 Umrah Package Quotation`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
       arrivalDate && departureDate
         ? `📅 Dates: ${format(arrivalDate, "dd MMM yyyy")} to ${format(departureDate, "dd MMM yyyy")} (${result.nights} Nights)`
@@ -846,21 +625,12 @@ export default function UmrahCalculator() {
   }, [handleSaveDraft, handleCreateQuotation]);
 
   const calcContainerRef = useRef<HTMLDivElement>(null);
-  const presetDialogRef = useRef<HTMLDivElement>(null);
 
   useFormKeyboardNav({
     containerRef: calcContainerRef,
     enabled: true,
     autoFocusFirst: false,
     onSave: handleSaveDraft,
-  });
-
-  useFormKeyboardNav({
-    containerRef: presetDialogRef,
-    enabled: showAddPresetDialog,
-    autoFocusFirst: true,
-    onSave: saveAsPreset,
-    onCancel: () => setShowAddPresetDialog(false),
   });
 
   const formatCurrency = (value: number) => {
@@ -1051,9 +821,9 @@ export default function UmrahCalculator() {
             </div>
           </div>
 
-          {/* Right: Quick Preset dropdown & compact actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {hasDraft && (
+          {/* Right: Compact actions */}
+          {hasDraft && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 onClick={handleLoadDraft}
                 variant="ghost"
@@ -1064,86 +834,8 @@ export default function UmrahCalculator() {
                 <Upload className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">Draft</span>
               </Button>
-            )}
-
-            {/* Quick Preset Selector with Tooltip */}
-            <div className="flex items-center gap-1 bg-muted/40 border border-border/80 rounded-lg px-1.5 py-0.5">
-              <Package className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-              <span className="text-xs font-medium text-muted-foreground hidden xl:inline">Preset:</span>
-
-              <Select value={selectedPreset} onValueChange={applyPreset}>
-                <SelectTrigger className="h-6 w-[145px] text-xs border-0 bg-transparent shadow-none px-1 focus-visible:ring-2 focus-visible:ring-teal-500">
-                  <SelectValue placeholder="Quick Preset..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None (Manual)</SelectItem>
-                  {allPresets.map(preset => (
-                    <SelectItem key={preset.id} value={preset.id}>
-                      {preset.name}
-                      {preset.id.startsWith("custom_") && " ⭐"}
-                    </SelectItem>
-                  ))}
-                  <div className="h-px bg-border my-1" />
-                  <SelectItem value="__add_new__" className="text-primary font-medium focus:text-primary">
-                    + Add Current as Preset...
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-
-              <TooltipProvider delayDuration={150}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      className="text-muted-foreground hover:text-foreground p-0.5 rounded transition-colors"
-                      aria-label="Preset information"
-                    >
-                      <Info className="w-3.5 h-3.5" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="text-xs max-w-xs">
-                    Presets auto-fill hotels & services. Ticket, service charges & passengers remain editable.
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-
-              {isPresetLocked && (
-                <Button
-                  onClick={unlockPreset}
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-1.5 text-[11px] text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:text-amber-400 gap-1"
-                  title="Unlock preset to edit fields"
-                >
-                  <Unlock className="w-3 h-3" />
-                  <span>Unlock</span>
-                </Button>
-              )}
-
-              {selectedPreset && selectedPreset.startsWith("custom_") && (
-                <Button
-                  onClick={() => deleteCustomPreset(selectedPreset)}
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                  title="Delete custom preset"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </Button>
-              )}
-
-              {/* Icon-only + Add Preset button */}
-              <Button
-                onClick={() => setShowAddPresetDialog(true)}
-                variant="ghost"
-                size="sm"
-                className="h-6 w-6 p-0 text-primary hover:text-primary hover:bg-primary/10"
-                title="Save current config as Preset"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-              </Button>
             </div>
-          </div>
+          )}
         </div>
 
         {/* ONE UNIFIED CONTINUOUS SHEET */}
@@ -1180,21 +872,18 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "name", e.target.value)}
                     className="h-8 text-xs font-semibold flex-1 min-w-0"
                     placeholder={arr.length > 1 ? `Makkah Hotel ${index + 1}` : "Makkah Hotel"}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
                   <SharingTypeSelect
                     value={hotel.sharingType}
                     onChange={v => updateHotel(hotel.id, "sharingType", v)}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
                   <RateModeSelect
                     value={hotel.rateMode}
                     onChange={v => updateHotel(hotel.id, "rateMode", v)}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
@@ -1205,7 +894,6 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "nights", e.target.value)}
                     className="h-8 w-full text-center text-xs font-semibold tabular-nums"
                     placeholder="0"
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
@@ -1216,14 +904,12 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "rate", e.target.value)}
                     className="h-8 w-full text-center text-xs font-semibold tabular-nums"
                     placeholder="0.00"
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div className="flex justify-center">
                   <CurrencySelect
                     value={hotel.currency || "SAR"}
                     onChange={v => updateHotel(hotel.id, "currency", v)}
-                    disabled={isPresetLocked}
                     className="w-16 h-7 text-xs"
                   />
                 </div>
@@ -1237,7 +923,6 @@ export default function UmrahCalculator() {
                       variant="ghost"
                       size="sm"
                       className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                      disabled={isPresetLocked}
                       title="Remove hotel"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1250,7 +935,6 @@ export default function UmrahCalculator() {
                       size="sm"
                       className="h-6 w-6 p-0 text-muted-foreground hover:text-emerald-600 transition-colors"
                       title="Add another Makkah hotel"
-                      disabled={isPresetLocked}
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </Button>
@@ -1279,21 +963,18 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "name", e.target.value)}
                     className="h-8 text-xs font-semibold flex-1 min-w-0"
                     placeholder={arr.length > 1 ? `Madinah Hotel ${index + 1}` : "Madinah Hotel"}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
                   <SharingTypeSelect
                     value={hotel.sharingType}
                     onChange={v => updateHotel(hotel.id, "sharingType", v)}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
                   <RateModeSelect
                     value={hotel.rateMode}
                     onChange={v => updateHotel(hotel.id, "rateMode", v)}
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
@@ -1304,7 +985,6 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "nights", e.target.value)}
                     className="h-8 w-full text-center text-xs font-semibold tabular-nums"
                     placeholder="0"
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div>
@@ -1315,14 +995,12 @@ export default function UmrahCalculator() {
                     onChange={e => updateHotel(hotel.id, "rate", e.target.value)}
                     className="h-8 w-full text-center text-xs font-semibold tabular-nums"
                     placeholder="0.00"
-                    disabled={isPresetLocked}
                   />
                 </div>
                 <div className="flex justify-center">
                   <CurrencySelect
                     value={hotel.currency || "SAR"}
                     onChange={v => updateHotel(hotel.id, "currency", v)}
-                    disabled={isPresetLocked}
                     className="w-16 h-7 text-xs"
                   />
                 </div>
@@ -1336,7 +1014,6 @@ export default function UmrahCalculator() {
                       variant="ghost"
                       size="sm"
                       className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                      disabled={isPresetLocked}
                       title="Remove hotel"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1349,7 +1026,6 @@ export default function UmrahCalculator() {
                       size="sm"
                       className="h-6 w-6 p-0 text-muted-foreground hover:text-emerald-600 transition-colors"
                       title="Add another Madinah hotel"
-                      disabled={isPresetLocked}
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </Button>
@@ -1411,9 +1087,8 @@ export default function UmrahCalculator() {
                   onChange={e => setVisaFee(e.target.value)}
                   className="flex-1 h-8 text-center text-xs font-semibold tabular-nums bg-background"
                   placeholder="0.00"
-                  disabled={isPresetLocked}
                 />
-                <CurrencySelect value={visaCurrency} onChange={setVisaCurrency} disabled={isPresetLocked} className="w-20 h-8 shrink-0 bg-background" />
+                <CurrencySelect value={visaCurrency} onChange={setVisaCurrency} className="w-20 h-8 shrink-0 bg-background" />
               </div>
             </div>
           </div>
@@ -1441,9 +1116,8 @@ export default function UmrahCalculator() {
                   onChange={e => setTransport(e.target.value)}
                   className="flex-1 h-8 text-center text-xs font-semibold tabular-nums bg-background"
                   placeholder="0.00"
-                  disabled={isPresetLocked}
                 />
-                <CurrencySelect value={transportCurrency} onChange={setTransportCurrency} disabled={isPresetLocked} className="w-20 h-8 shrink-0 bg-background" />
+                <CurrencySelect value={transportCurrency} onChange={setTransportCurrency} className="w-20 h-8 shrink-0 bg-background" />
               </div>
             </div>
 
@@ -1468,9 +1142,8 @@ export default function UmrahCalculator() {
                   onChange={e => setZiyarat(e.target.value)}
                   className="flex-1 h-8 text-center text-xs font-semibold tabular-nums bg-background"
                   placeholder="0.00"
-                  disabled={isPresetLocked}
                 />
-                <CurrencySelect value={ziyaratCurrency} onChange={setZiyaratCurrency} disabled={isPresetLocked} className="w-20 h-8 shrink-0 bg-background" />
+                <CurrencySelect value={ziyaratCurrency} onChange={setZiyaratCurrency} className="w-20 h-8 shrink-0 bg-background" />
               </div>
             </div>
 
@@ -1495,9 +1168,8 @@ export default function UmrahCalculator() {
                   onChange={e => setFood(e.target.value)}
                   className="flex-1 h-8 text-center text-xs font-semibold tabular-nums bg-background"
                   placeholder="0.00"
-                  disabled={isPresetLocked}
                 />
-                <CurrencySelect value={foodCurrency} onChange={setFoodCurrency} disabled={isPresetLocked} className="w-20 h-8 shrink-0 bg-background" />
+                <CurrencySelect value={foodCurrency} onChange={setFoodCurrency} className="w-20 h-8 shrink-0 bg-background" />
               </div>
             </div>
           </div>
@@ -1830,16 +1502,6 @@ export default function UmrahCalculator() {
             )}
 
             <Button
-              onClick={() => setMobilePresetSheetOpen(true)}
-              variant="outline"
-              size="sm"
-              className="h-9 px-3 text-xs gap-1.5 min-h-[44px] font-medium"
-            >
-              <Package className="w-3.5 h-3.5 text-primary" />
-              <span>Presets</span>
-            </Button>
-
-            <Button
               onClick={() => setShowResetConfirmDialog(true)}
               variant="outline"
               size="sm"
@@ -1918,7 +1580,6 @@ export default function UmrahCalculator() {
           makkahHotels={hotels.filter(h => h.city === "makkah")}
           madinahHotels={hotels.filter(h => h.city === "madinah")}
           hotelCurrency={hotelCurrency}
-          isPresetLocked={isPresetLocked}
           addMakkahHotel={addMakkahHotel}
           addMadinahHotel={addMadinahHotel}
           updateHotel={updateHotel}
@@ -2300,117 +1961,7 @@ export default function UmrahCalculator() {
           </SheetContent>
         </Sheet>
 
-        {/* Mobile Preset Selector Bottom Sheet */}
-        <Sheet open={mobilePresetSheetOpen} onOpenChange={setMobilePresetSheetOpen}>
-          <SheetContent side="bottom" className="rounded-t-2xl max-h-[85dvh] overflow-y-auto p-4 safe-area-bottom">
-            <SheetHeader className="text-left pb-3 border-b pr-10">
-              <SheetTitle className="text-base font-bold flex items-center justify-between gap-2">
-                <span>Select Package Preset</span>
-                <Button
-                  onClick={() => {
-                    setMobilePresetSheetOpen(false);
-                    setShowAddPresetDialog(true);
-                  }}
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs gap-1"
-                >
-                  <PlusCircle className="w-3.5 h-3.5 text-primary" />
-                  <span>New</span>
-                </Button>
-              </SheetTitle>
-            </SheetHeader>
-
-            <div className="space-y-2 py-3">
-              <button
-                type="button"
-                onClick={() => {
-                  applyPreset("none");
-                  setMobilePresetSheetOpen(false);
-                }}
-                className={cn(
-                  "w-full min-h-[44px] p-3 rounded-xl border text-left flex items-center justify-between transition-colors",
-                  selectedPreset === "none" || !selectedPreset ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
-                )}
-              >
-                <div>
-                  <p className="font-semibold text-xs">Manual Entry (No Preset)</p>
-                  <p className="text-[11px] text-muted-foreground">Custom hotel rates & services</p>
-                </div>
-              </button>
-
-              {allPresets.map(preset => (
-                <div
-                  key={preset.id}
-                  className={cn(
-                    "w-full min-h-[44px] p-3 rounded-xl border flex items-center justify-between transition-colors",
-                    selectedPreset === preset.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      applyPreset(preset.id);
-                      setMobilePresetSheetOpen(false);
-                    }}
-                    className="flex-1 text-left"
-                  >
-                    <p className="font-semibold text-xs text-foreground">
-                      {preset.name}
-                      {preset.id.startsWith("custom_") && " ⭐"}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Makkah: {preset.makkahHotels?.[0]?.nights || 0}n • Madinah: {preset.madinahHotels?.[0]?.nights || 0}n
-                    </p>
-                  </button>
-
-                  {preset.id.startsWith("custom_") && (
-                    <Button
-                      onClick={() => deleteCustomPreset(preset.id)}
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-destructive hover:text-destructive shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </SheetContent>
-        </Sheet>
       </div>
-
-      {/* Save as New Preset Dialog */}
-      <Dialog open={showAddPresetDialog} onOpenChange={setShowAddPresetDialog}>
-        <DialogContent ref={presetDialogRef} className="w-[96vw] max-w-[96vw] h-[92vh] max-h-[92vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Save as New Preset</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="preset-name">Preset Name</Label>
-              <Input
-                id="preset-name"
-                value={newPresetName}
-                onFocus={e => e.target.select()}
-                onChange={e => setNewPresetName(e.target.value)}
-                placeholder="e.g., Package 5, Economy Special..."
-                className="h-10"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              This will save your current hotel configurations, visa, transport, ziyarat, and food values as a reusable preset.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAddPresetDialog(false)}>
-              Cancel
-            </Button>
-            <Button data-save-button="true" onClick={saveAsPreset}>Save Preset</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Reset Confirmation Dialog (Desktop & Mobile) */}
       <Dialog open={showResetConfirmDialog} onOpenChange={setShowResetConfirmDialog}>

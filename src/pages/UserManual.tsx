@@ -513,9 +513,7 @@ const sections: Section[] = [
           "Save Draft — keep it to finish later.",
           "Copy Quote — copy the price text to send on WhatsApp.",
           "Create Quotation — open a new quotation with these prices.",
-          "Save Preset — save your usual rates to reuse.",
         ]} />
-        <TipBox>Use Unlock to change locked rate fields.</TipBox>
       </div>
     ),
   },

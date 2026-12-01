@@ -2,7 +2,6 @@ export const AGENCY_TEMPLATE_KEYS = [
   "invoice_template",
   "booking_template",
   "reminder_templates",
-  "umrah_custom_presets",
 ] as const;
 
 export type AgencyTemplateKey = (typeof AGENCY_TEMPLATE_KEYS)[number];
