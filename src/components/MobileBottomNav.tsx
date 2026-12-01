@@ -85,20 +85,20 @@ export function MobileBottomNav() {
                 key={item.id}
                 to={item.href}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 px-1 sm:px-3 py-1.5 rounded-xl flex-1 min-w-0 min-h-[48px] transition-all duration-200 touch-manipulation select-none",
+                  "flex flex-col items-center justify-start gap-0.5 px-0.5 sm:px-2 pt-1.5 pb-1 rounded-xl flex-1 min-w-0 min-h-[48px] transition-all duration-200 touch-manipulation select-none",
                   "active:scale-95",
                   isActive ? "text-accent" : "text-muted-foreground"
                 )}
               >
                 <div
                   className={cn(
-                    "flex items-center justify-center w-9 sm:w-10 h-7 sm:h-8 rounded-xl transition-all duration-200",
+                    "flex items-center justify-center w-9 sm:w-10 h-7 sm:h-8 rounded-xl transition-all duration-200 shrink-0",
                     isActive && "bg-accent/12"
                   )}
                 >
                   <item.icon className={cn("w-5 h-5", isActive && "stroke-[2.5px]")} />
                 </div>
-                <span className={cn("text-[10px] leading-tight truncate max-w-full", isActive ? "font-bold" : "font-medium")}>
+                <span className={cn("text-[9.5px] sm:text-[10px] leading-[1.15] text-center max-w-full break-words", isActive ? "font-bold" : "font-medium")}>
                   {displayLabel}
                 </span>
               </Link>
@@ -110,14 +110,14 @@ export function MobileBottomNav() {
             type="button"
             onClick={() => setSheetOpen(true)}
             className={cn(
-              "flex flex-col items-center justify-center gap-0.5 px-1 sm:px-3 py-1.5 rounded-xl flex-1 min-w-0 min-h-[48px] transition-all duration-200 touch-manipulation select-none relative",
+              "flex flex-col items-center justify-start gap-0.5 px-0.5 sm:px-2 pt-1.5 pb-1 rounded-xl flex-1 min-w-0 min-h-[48px] transition-all duration-200 touch-manipulation select-none relative",
               "active:scale-95",
               isMoreActive ? "text-accent" : "text-muted-foreground"
             )}
           >
             <div
               className={cn(
-                "flex items-center justify-center w-9 sm:w-10 h-7 sm:h-8 rounded-xl relative transition-all duration-200",
+                "flex items-center justify-center w-9 sm:w-10 h-7 sm:h-8 rounded-xl relative transition-all duration-200 shrink-0",
                 isMoreActive && "bg-accent/12"
               )}
             >
@@ -126,7 +126,7 @@ export function MobileBottomNav() {
                 <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-amber-500" />
               )}
             </div>
-            <span className={cn("text-[10px] leading-tight truncate max-w-full", isMoreActive ? "font-bold" : "font-medium")}>
+            <span className={cn("text-[9.5px] sm:text-[10px] leading-[1.15] text-center max-w-full break-words", isMoreActive ? "font-bold" : "font-medium")}>
               More
             </span>
           </button>

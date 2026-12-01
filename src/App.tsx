@@ -267,7 +267,7 @@ const App = () => {
                       <Route path="dashboard" element={<RouteErrorBoundary routeName="Dashboard"><Index /></RouteErrorBoundary>} />
                       <Route path="sales-expenses" element={<RouteErrorBoundary routeName="Sales & Expenses"><SalesExpensesHub /></RouteErrorBoundary>} />
                       <Route path="clients-vendors" element={<RouteErrorBoundary routeName="Clients & Vendors"><ClientsVendors /></RouteErrorBoundary>} />
-                      <Route path="reports" element={<RouteErrorBoundary routeName="Reports"><ReportsHub /></RouteErrorBoundary>} />
+                      <Route path="reports" element={<RouteErrorBoundary routeName="Ledger & Reports"><ReportsHub /></RouteErrorBoundary>} />
                       <Route path="admin" element={<AdminOnlyGuard><RouteErrorBoundary routeName="Admin"><Admin /></RouteErrorBoundary></AdminOnlyGuard>} />
                       <Route path="admin/*" element={<AdminOnlyGuard><RouteErrorBoundary routeName="Admin"><Admin /></RouteErrorBoundary></AdminOnlyGuard>} />
                       <Route path="leads-quotes" element={<RouteErrorBoundary routeName="Queries & Quotes"><LeadsQuotesHub /></RouteErrorBoundary>} />

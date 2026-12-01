@@ -393,7 +393,7 @@ export const CreateSubUserDialog = ({ open, onOpenChange }: CreateSubUserDialogP
                   checked={permissions.reports.read}
                   onCheckedChange={() => toggleModulePermission("reports", "read")}
                 />
-                <Label>Reports</Label>
+                <Label>Ledger &amp; Reports</Label>
               </div>
 
               {/* Settings */}

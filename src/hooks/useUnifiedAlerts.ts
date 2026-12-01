@@ -322,7 +322,7 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
             label: "View Statement",
             url: inv.party_id
               ? `/app/clients-vendors?tab=parties&partyId=${inv.party_id}`
-              : "/app/reports?tab=account-statement",
+              : "/app/reports?tab=ledger&section=account-statement",
           },
         });
       } else if ((isDueToday || isDueSoon) && (preferences.paymentDueSoon || preferences.pendingClientPayment)) {
@@ -359,7 +359,7 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
             label: "View Statement",
             url: inv.party_id
               ? `/app/clients-vendors?tab=parties&partyId=${inv.party_id}`
-              : "/app/reports?tab=account-statement",
+              : "/app/reports?tab=ledger&section=account-statement",
           },
         });
       }
@@ -663,7 +663,7 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
         },
         secondaryAction: {
           label: "View Daily Report",
-          url: `/app/reports?tab=daily-report`,
+          url: `/app/reports?tab=ledger&section=daily-report`,
         },
       });
     }

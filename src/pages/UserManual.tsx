@@ -131,7 +131,7 @@ const sections: Section[] = [
             "Dashboard — today's numbers and quick buttons.",
             "Sales & Expenses — Booking Invoice, Payment Vouchers, Refunds / Voids, Expenses.",
             "Clients & Vendors — all parties and your bank accounts.",
-            "Reports — day book, statements, profit and financial reports.",
+            "Ledger & Reports — account statement, day book, and financial reports.",
             "Queries & Quotes — customer enquiries and quotations.",
             "Umrah Calculator — package costing from SAR to PKR.",
             "Notifications — alerts and your reminders.",
@@ -521,16 +521,15 @@ const sections: Section[] = [
   },
   {
     id: "reports",
-    title: "Reports",
+    title: "Ledger & Reports",
     icon: BarChart3,
     content: (
       <div className="space-y-4">
-        <Intro>Go to Reports in the side menu. Choose a date range with the date filter at the top.</Intro>
+        <Intro>Go to Ledger &amp; Reports in the side menu. Choose a date range with the date filter at the top.</Intro>
         <BulletList items={[
-          "1. Daily Report (Day Book) — every entry for the day: Date, Voucher / Bill #, Description / Particulars, Entry, Debit (DR), Credit (CR), Running Balance.",
-          "2. Account Statement — the ledger for one party, with overdue items.",
-          "3. Booking Report (Profit) — Bill No, Date, Client, Vendor, Service, Ticket / PNR, Invoice Total, Payable, Profit (PKR).",
-          "4. Financial Reports — Profit & Loss Report, Accounts Summary, Assets & Dues, Monthly Income, Monthly Expenses.",
+          "Ledger → Account Statement — the ledger for clients and vendors, with overdue aging items.",
+          "Ledger → Daily Report (Day Book) — receipts inflow, payments outflow, and daily operating expenses.",
+          "Financial Reports — Profit & Loss, Booking Report (Profit), Account Summary, Assets, Monthly Income, Monthly Expenses.",
         ]} />
         <TipBox>Click Drill down → on any figure to see the entries behind it. Use the Export button to save a report.</TipBox>
       </div>
@@ -675,7 +674,7 @@ const sections: Section[] = [
           "New client: Clients & Vendors → Add New Party.",
           "New bank: Clients & Vendors → Banks → Add New Bank.",
           "Price quote: Queries & Quotes → Quotations → New Quotation.",
-          "Today's entries: Reports → 1. Daily Report (Day Book).",
+          "Today's entries: Ledger & Reports → Ledger → Daily Report (Day Book).",
         ]} />
       </div>
     ),

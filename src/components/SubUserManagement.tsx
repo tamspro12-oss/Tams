@@ -36,7 +36,7 @@ export const SubUserManagement = () => {
     if (permissions.bookings?.read) enabled.push("Bookings");
     if (permissions.vendors?.read) enabled.push("Vendors");
     if (permissions.clients?.read) enabled.push("Clients");
-    if (permissions.reports?.read) enabled.push("Reports");
+    if (permissions.reports?.read) enabled.push("Ledger & Reports");
     if (permissions.settings) enabled.push("Settings");
     return enabled.join(", ") || "No permissions";
   };

@@ -95,14 +95,13 @@ import {
   Area,
 } from "recharts";
 
-type ReportTab =
-  | "daily-report"
-  | "account-statement"
-  | "booking-report"
-  | "financial-reports";
+type MainReportTab = "ledger" | "financial-reports";
+
+type LedgerSubSection = "account-statement" | "daily-report";
 
 type FinancialSubReport =
   | "pnl"
+  | "booking_report"
   | "accounts_summary"
   | "assets_dues"
   | "monthly_income"
@@ -113,39 +112,82 @@ export default function ReportsHub() {
   const isMobile = useIsMobile();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Tab from URL (default to Daily Report: daily-report)
+  // Tab & subsection from URL (backward-compatible with legacy ?tab= and ?mode= links)
   const rawTab = searchParams.get("tab");
-  const currentTab: ReportTab =
-    rawTab === "account-statement" ||
-    rawTab === "booking-report" ||
-    rawTab === "financial-reports"
-      ? rawTab
-      : "daily-report";
+  const rawSection = searchParams.get("section");
+  const modeParam = searchParams.get("mode");
 
-  const handleTabChange = (val: string) => {
+  const mainTab: MainReportTab =
+    rawTab === "financial-reports" || rawTab === "booking-report"
+      ? "financial-reports"
+      : "ledger";
+
+  const ledgerSection: LedgerSubSection =
+    rawTab === "daily-report" ||
+    rawSection === "daily-report" ||
+    rawSection === "day-book" ||
+    (mainTab === "ledger" && (modeParam === "daily-report" || modeParam === "day-book"))
+      ? "daily-report"
+      : "account-statement";
+
+  const handleMainTabChange = (val: string) => {
     const next = new URLSearchParams(searchParams);
     next.set("tab", val);
+    if (val === "ledger") {
+      next.delete("mode");
+    } else if (val === "financial-reports") {
+      next.delete("section");
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleLedgerSectionChange = (section: LedgerSubSection) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", "ledger");
+    next.set("section", section);
+    next.delete("mode");
     setSearchParams(next, { replace: true });
   };
 
   // Financial Sub-report Mode from URL (default: pnl)
-  const modeParam = searchParams.get("mode");
   const financialSubReport: FinancialSubReport = useMemo(() => {
+    if (rawTab === "booking-report") return "booking_report";
     if (!modeParam) return "pnl";
     if (modeParam === "pnl" || modeParam === "profit_report" || modeParam === "profit") return "pnl";
+    if (modeParam === "booking_report" || modeParam === "booking-report" || modeParam === "booking") {
+      return "booking_report";
+    }
     if (modeParam === "accounts" || modeParam === "accounts_summary") return "accounts_summary";
     if (modeParam === "assets" || modeParam === "assets_dues") return "assets_dues";
     if (modeParam === "monthly_income" || modeParam === "income") return "monthly_income";
     if (modeParam === "monthly_expenses" || modeParam === "expenses") return "monthly_expenses";
     return "pnl";
-  }, [modeParam]);
+  }, [rawTab, modeParam]);
 
   const handleFinancialModeChange = (mode: FinancialSubReport) => {
     const next = new URLSearchParams(searchParams);
     next.set("tab", "financial-reports");
     next.set("mode", mode);
+    next.delete("section");
     setSearchParams(next, { replace: true });
   };
+
+  const exportReportTab: "daily-report" | "account-statement" | "booking-report" | "financial-reports" =
+    mainTab === "ledger"
+      ? ledgerSection === "daily-report"
+        ? "daily-report"
+        : "account-statement"
+      : financialSubReport === "booking_report"
+      ? "booking-report"
+      : "financial-reports";
+
+  const exportFinancialSubReport:
+    | "pnl"
+    | "accounts_summary"
+    | "assets_dues"
+    | "monthly_income"
+    | "monthly_expenses" =
+    financialSubReport === "booking_report" ? "pnl" : financialSubReport;
 
   // Drilldown Modal State
   const [drilldownModal, setDrilldownModal] = useState<{
@@ -216,7 +258,7 @@ export default function ReportsHub() {
         navigate(`/app/clients-vendors?tab=parties&partyId=${urlParty}`, { replace: true });
         return;
       }
-      if (urlTab === "account-statement") {
+      if (urlTab === "account-statement" || urlTab === "ledger" || !urlTab) {
         setFilters((prev) => ({ ...prev, partyId: urlParty }));
       }
     }
@@ -964,9 +1006,9 @@ export default function ReportsHub() {
         <div className="p-6 max-w-lg mx-auto">
           <div className="rounded-xl border border-border bg-card p-6 text-center space-y-2">
             <Lock className="w-8 h-8 mx-auto text-muted-foreground" />
-            <h2 className="text-lg font-semibold">Reports Access Restricted</h2>
+            <h2 className="text-lg font-semibold">Ledger &amp; Reports Access Restricted</h2>
             <p className="text-sm text-muted-foreground">
-              You do not have permission to view reports. Ask your agency owner to grant report access.
+              You do not have permission to view Ledger &amp; Reports. Ask your agency owner to grant report access.
             </p>
           </div>
         </div>
@@ -974,8 +1016,8 @@ export default function ReportsHub() {
     >
       <div className="space-y-4">
       <SeoHead
-        title="Reports - TAMS Pro"
-        description="Live dynamic accounting views: Account Statements, Booking Wise Profit, Daily Report, and Financial Statements with Excel-like precision."
+        title="Ledger & Reports - TAMS Pro"
+        description="Live dynamic accounting views: Account Statements, Daily Report (Day Book), Booking Wise Profit, and Financial Reports with Excel-like precision."
         path="/app/reports"
       />
 
@@ -983,10 +1025,10 @@ export default function ReportsHub() {
       <div className="pb-2 border-b border-border/50">
         <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Scale className="w-6 h-6 text-teal-600" />
-          Financial & Operations Reports
+          Ledger &amp; Reports
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Real-time double-entry reports with zero data duplication. Every number drills down.
+          Real-time double-entry ledger, day book, and financial reports with zero data duplication.
         </p>
       </div>
 
@@ -1001,359 +1043,329 @@ export default function ReportsHub() {
         </div>
       )}
 
-      {/* 4 Canonical Sub-Tabs: Styled exactly like tabs in Sales & Expenses */}
+      {/* 2 Main Tabs: Ledger | Financial Reports */}
       <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/50">
-        <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="w-full justify-start overflow-x-auto h-11 p-1 bg-muted/60 border">
+        <Tabs value={mainTab} onValueChange={handleMainTabChange} className="w-full">
+          <TabsList className="grid grid-cols-2 sm:inline-flex sm:w-auto w-full h-11 p-1 bg-muted/60 border rounded-xl">
             <TabsTrigger
-              value="daily-report"
+              value="ledger"
               className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
             >
-              <Calendar className="w-4 h-4 text-emerald-600" />
-              1. Daily Report (Day Book)
-            </TabsTrigger>
-            <TabsTrigger
-              value="account-statement"
-              className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
-            >
-              <FileText className="w-4 h-4 text-blue-600" />
-              2. Account Statement
-            </TabsTrigger>
-            <TabsTrigger
-              value="booking-report"
-              className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
-            >
-              <TrendingUp className="w-4 h-4 text-teal-600" />
-              3. Booking Report (Profit)
+              <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+              <span>Ledger</span>
             </TabsTrigger>
             <TabsTrigger
               value="financial-reports"
               className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
             >
-              <Scale className="w-4 h-4 text-purple-600" />
-              4. Financial Reports
+              <Scale className="w-4 h-4 text-purple-600 shrink-0" />
+              <span>Financial Reports</span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
 
-      {/* TAB 1: DAILY REPORT (Day Book) */}
-      {currentTab === "daily-report" && (
+      {/* TAB 1: LEDGER (Account Statement + Daily Report Day Book) */}
+      {mainTab === "ledger" && (
         <div className="space-y-4">
-          {/* Daily Report Filter: Date filter only */}
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            showPartyFilter={false}
-            showEntryTypeFilter={false}
-            showServiceFilter={false}
-            showStatusFilter={false}
-          />
-
-          {/* Switch: All / Cash / Bank + Export PDF Button */}
-          <div className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border text-xs gap-2">
-            <span className="font-bold text-slate-800 dark:text-slate-200">
-              Daily Day Book (Receipts & Payments)
-            </span>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 bg-muted p-0.5 rounded-lg border">
-                {(["all", "cash", "bank"] as const).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => setDailyAccountType(m)}
-                    className={`px-3 py-1 rounded text-xs font-semibold capitalize cursor-pointer transition-all ${
-                      dailyAccountType === m
-                        ? "bg-white dark:bg-slate-900 shadow-xs text-primary"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {m === "all" ? "Cash & Bank" : m}
-                  </button>
-                ))}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setExportDialogOpen(true)}
-                className="h-8 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5 text-rose-600" />
-                <span>Export</span>
-              </Button>
+          {/* Unified Ledger Subsection Switch */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-slate-50/80 dark:bg-slate-900/50 border border-border/60 rounded-xl p-2.5">
+            <div className="min-w-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 block">
+                {ledgerSection === "account-statement"
+                  ? "Account Statement & Master Ledger"
+                  : "Daily Report (Day Book)"}
+              </span>
+              <span className="text-[11px] text-muted-foreground block">
+                {ledgerSection === "account-statement"
+                  ? "Client & vendor statements, running balances, and overdue aging"
+                  : "Receipts inflow, payments outflow, and daily operating expenses"}
+              </span>
             </div>
-          </div>
-
-          <TotalsBar
-            metrics={[
-              {
-                label: "Receipts Inflow",
-                value: dailyReceipts.reduce((s: number, r: any) => s + (Number(r.debit) || Number(r.amount) || 0), 0),
-                prefix: "PKR",
-                highlight: "emerald",
-              },
-              {
-                label: "Payments Outflow",
-                value: dailyPayments.reduce((s: number, p: any) => s + (Number(p.credit) || Number(p.amount) || 0), 0),
-                prefix: "PKR",
-                highlight: "red",
-              },
-              {
-                label: "Daily Operating Expenses",
-                value: totalExpensesAmt,
-                prefix: "PKR",
-                highlight: "amber",
-              },
-            ]}
-          />
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Receipts Column */}
-            <div className="border rounded-xl p-3 bg-white dark:bg-slate-900 shadow-sm space-y-2">
-              <h3 className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-                Receipts (Money In)
-              </h3>
-              <div className="divide-y text-xs">
-                {dailyReceipts.length === 0 ? (
-                  <p className="text-muted-foreground py-4 text-center">No receipts for selected period</p>
-                ) : (
-                  dailyReceipts.map((t: any) => (
-                    <div key={t.id} className="py-2 flex justify-between items-center">
-                      <div>
-                        <span className="font-semibold block">{t.reference_no || "Receipt"}</span>
-                        <span className="text-[10px] text-muted-foreground">{t.date} • {t.method?.toUpperCase()}</span>
-                      </div>
-                      <span className="font-mono font-bold text-emerald-600">PKR {Number(t.debit || t.amount || 0).toLocaleString()}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Payments Column */}
-            <div className="border rounded-xl p-3 bg-white dark:bg-slate-900 shadow-sm space-y-2">
-              <h3 className="text-xs font-bold text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1">
-                Payments & Expenses (Money Out)
-              </h3>
-              <div className="divide-y text-xs">
-                {dailyPayments.length === 0 ? (
-                  <p className="text-muted-foreground py-4 text-center">No payments for selected period</p>
-                ) : (
-                  dailyPayments.map((t: any) => (
-                    <div key={t.id} className="py-2 flex justify-between items-center">
-                      <div>
-                        <span className="font-semibold block">{t.category || t.reference_no || "Payment"}</span>
-                        <span className="text-[10px] text-muted-foreground">{t.date} • {t.notes || "Disbursement"}</span>
-                      </div>
-                      <span className="font-mono font-bold text-red-600">PKR {Number(t.credit || t.amount || 0).toLocaleString()}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: ACCOUNT STATEMENT */}
-      {currentTab === "account-statement" && (
-        <div className="space-y-4">
-          {/* Account Statement Filter Bar: All Entries and All Services removed; search bar, date, parties, status kept */}
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            parties={statementParties}
-            showPartyFilter={true}
-            showStatusFilter={true}
-            showEntryTypeFilter={false}
-            showServiceFilter={false}
-            searchPlaceholder="Find in statement (voucher #, particular, party)..."
-          />
-
-          {/* Toggles Bar: Detailed Journal Lines, Only Unpaid Invoices, Overdue buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border text-xs">
-            <div className="flex items-center gap-4">
-              <label className="flex items-center gap-1.5 cursor-pointer font-medium select-none">
-                <input
-                  type="checkbox"
-                  checked={detailedView}
-                  onChange={(e) => setDetailedView(e.target.checked)}
-                  className="rounded text-teal-600 cursor-pointer"
-                />
-                Detailed Journal Lines
-              </label>
-
-              <label className="flex items-center gap-1.5 cursor-pointer font-medium select-none">
-                <input
-                  type="checkbox"
-                  checked={onlyUnpaid}
-                  onChange={(e) => setOnlyUnpaid(e.target.checked)}
-                  className="rounded text-teal-600 cursor-pointer"
-                />
-                Only Unpaid Invoices
-              </label>
-            </div>
-
-            {/* Overdue buckets toggle */}
-            <div className="flex items-center gap-1">
-              <span className="text-[11px] text-muted-foreground mr-1">Overdue:</span>
-              {(["none", "all", "0-30", "31-60", "61-90", "90+"] as const).map((b) => (
-                <button
-                  key={b}
-                  onClick={() => {
-                    setOverdueBucket(b);
-                    if (b === "none") {
-                      setOnlyUnpaid(false);
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-all ${
-                    overdueBucket === b
-                      ? "bg-[#0B192C] text-white shadow-xs"
-                      : "bg-white dark:bg-slate-800 text-slate-600 border hover:bg-slate-100"
-                  }`}
+            <Tabs
+              value={ledgerSection}
+              onValueChange={(val) => handleLedgerSectionChange(val as LedgerSubSection)}
+              className="w-full sm:w-auto"
+            >
+              <TabsList className="grid grid-cols-2 sm:inline-flex sm:w-auto w-full h-auto min-h-[42px] p-1 bg-muted/80 border rounded-lg">
+                <TabsTrigger
+                  value="account-statement"
+                  className="gap-1.5 whitespace-normal sm:whitespace-nowrap text-center leading-tight py-2 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold cursor-pointer"
                 >
-                  {b === "none" ? "ALL" : b === "all" ? "ALL OVERDUE" : b.toUpperCase()}
-                </button>
-              ))}
-            </div>
+                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>Account Statement</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="daily-report"
+                  className="gap-1.5 whitespace-normal sm:whitespace-nowrap text-center leading-tight py-2 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Daily Report (Day Book)</span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
 
-          {/* Summary Cards: Automatically updated by header filters via onFilteredDataChange */}
-          <TotalsBar
-            metrics={[
-              { label: "Total Receivables", value: statementReceivables, prefix: "PKR", highlight: "red" },
-              { label: "Total Payables", value: statementPayables, prefix: "PKR", highlight: "emerald" },
-              { label: "Net Ledger Position", value: statementNet, prefix: "PKR", highlight: "teal" },
-            ]}
-          />
+          {ledgerSection === "account-statement" && (
+            <div className="space-y-4">
+              {/* Account Statement Filter Bar: All Entries and All Services removed; search bar, date, parties, status kept */}
+              <FilterBar
+                filters={filters}
+                onChange={setFilters}
+                parties={statementParties}
+                showPartyFilter={true}
+                showStatusFilter={true}
+                showEntryTypeFilter={false}
+                showServiceFilter={false}
+                searchPlaceholder="Find in statement (voucher #, particular, party)..."
+              />
 
-          {/* Excel Table View with Entry column, service header funnel checklist, CopyValue, and TOTAL row */}
-          <ExcelGrid
-            id="report_account_statement"
-            data={rawStatementData}
-            columns={statementColumns}
-            keyExtractor={(r, i) => `${r.voucher_no || r.id}_${i}`}
-            onFilteredDataChange={handleStatementFilteredDataChange}
-            title="Account Statement & Master Ledger"
-            filename="TAMS_Account_Statement"
-            hideColumnsButton={true}
-            hideCopyButton={true}
-            exportLabel="Export"
-            exportIcon={<FileText className="w-3.5 h-3.5 text-rose-600" />}
-            onExportClick={() => setExportDialogOpen(true)}
-          />
+              {/* Toggles Bar: Detailed Journal Lines, Only Unpaid Invoices, Overdue buttons */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label className="flex items-center gap-1.5 cursor-pointer font-medium select-none">
+                    <input
+                      type="checkbox"
+                      checked={detailedView}
+                      onChange={(e) => setDetailedView(e.target.checked)}
+                      className="rounded text-teal-600 cursor-pointer"
+                    />
+                    Detailed Journal Lines
+                  </label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer font-medium select-none">
+                    <input
+                      type="checkbox"
+                      checked={onlyUnpaid}
+                      onChange={(e) => setOnlyUnpaid(e.target.checked)}
+                      className="rounded text-teal-600 cursor-pointer"
+                    />
+                    Only Unpaid Invoices
+                  </label>
+                </div>
+
+                {/* Overdue buckets toggle */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground mr-0.5">Overdue:</span>
+                  {(["none", "all", "0-30", "31-60", "61-90", "90+"] as const).map((b) => (
+                    <button
+                      key={b}
+                      onClick={() => {
+                        setOverdueBucket(b);
+                        if (b === "none") {
+                          setOnlyUnpaid(false);
+                        }
+                      }}
+                      className={`px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded text-[10px] font-bold cursor-pointer transition-all ${
+                        overdueBucket === b
+                          ? "bg-[#0B192C] text-white shadow-xs"
+                          : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border hover:bg-slate-100"
+                      }`}
+                    >
+                      {b === "none" ? "ALL" : b === "all" ? "ALL OVERDUE" : b.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Summary Cards: Automatically updated by header filters via onFilteredDataChange */}
+              <TotalsBar
+                metrics={[
+                  { label: "Total Receivables", value: statementReceivables, prefix: "PKR", highlight: "red" },
+                  { label: "Total Payables", value: statementPayables, prefix: "PKR", highlight: "emerald" },
+                  { label: "Net Ledger Position", value: statementNet, prefix: "PKR", highlight: "teal" },
+                ]}
+              />
+
+              {/* Excel Table View with Entry column, service header funnel checklist, CopyValue, and TOTAL row */}
+              <ExcelGrid
+                id="report_account_statement"
+                data={rawStatementData}
+                columns={statementColumns}
+                keyExtractor={(r, i) => `${r.voucher_no || r.id}_${i}`}
+                onFilteredDataChange={handleStatementFilteredDataChange}
+                title="Account Statement & Master Ledger"
+                filename="TAMS_Account_Statement"
+                hideColumnsButton={true}
+                hideCopyButton={true}
+                exportLabel="Export"
+                exportIcon={<FileText className="w-3.5 h-3.5 text-rose-600" />}
+                onExportClick={() => setExportDialogOpen(true)}
+              />
+            </div>
+          )}
+
+          {ledgerSection === "daily-report" && (
+            <div className="space-y-4">
+              {/* Daily Report Filter: Date filter only */}
+              <FilterBar
+                filters={filters}
+                onChange={setFilters}
+                showPartyFilter={false}
+                showEntryTypeFilter={false}
+                showServiceFilter={false}
+                showStatusFilter={false}
+              />
+
+              {/* Switch: All / Cash / Bank + Export PDF Button */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border text-xs gap-2.5">
+                <span className="font-bold text-slate-800 dark:text-slate-200">
+                  Daily Day Book (Receipts & Payments)
+                </span>
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+                  <div className="flex items-center gap-1 bg-muted p-0.5 rounded-lg border">
+                    {(["all", "cash", "bank"] as const).map((m) => (
+                      <button
+                        key={m}
+                        onClick={() => setDailyAccountType(m)}
+                        className={`px-3 py-1.5 sm:py-1 min-h-[34px] sm:min-h-[28px] rounded text-xs font-semibold capitalize cursor-pointer transition-all ${
+                          dailyAccountType === m
+                            ? "bg-white dark:bg-slate-900 shadow-xs text-primary"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {m === "all" ? "Cash & Bank" : m}
+                      </button>
+                    ))}
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setExportDialogOpen(true)}
+                    className="h-9 sm:h-8 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Export</span>
+                  </Button>
+                </div>
+              </div>
+
+              <TotalsBar
+                metrics={[
+                  {
+                    label: "Receipts Inflow",
+                    value: dailyReceipts.reduce((s: number, r: any) => s + (Number(r.debit) || Number(r.amount) || 0), 0),
+                    prefix: "PKR",
+                    highlight: "emerald",
+                  },
+                  {
+                    label: "Payments Outflow",
+                    value: dailyPayments.reduce((s: number, p: any) => s + (Number(p.credit) || Number(p.amount) || 0), 0),
+                    prefix: "PKR",
+                    highlight: "red",
+                  },
+                  {
+                    label: "Daily Operating Expenses",
+                    value: totalExpensesAmt,
+                    prefix: "PKR",
+                    highlight: "amber",
+                  },
+                ]}
+              />
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Receipts Column */}
+                <div className="border rounded-xl p-3 bg-white dark:bg-slate-900 shadow-sm space-y-2 min-w-0 overflow-hidden">
+                  <h3 className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                    Receipts (Money In)
+                  </h3>
+                  <div className="divide-y text-xs">
+                    {dailyReceipts.length === 0 ? (
+                      <p className="text-muted-foreground py-4 text-center">No receipts for selected period</p>
+                    ) : (
+                      dailyReceipts.map((t: any) => (
+                        <div key={t.id} className="py-2 flex justify-between items-center gap-2">
+                          <div className="min-w-0">
+                            <span className="font-semibold block truncate">{t.reference_no || "Receipt"}</span>
+                            <span className="text-[10px] text-muted-foreground">{t.date} • {t.method?.toUpperCase()}</span>
+                          </div>
+                          <span className="font-mono font-bold text-emerald-600 shrink-0">PKR {Number(t.debit || t.amount || 0).toLocaleString()}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Payments Column */}
+                <div className="border rounded-xl p-3 bg-white dark:bg-slate-900 shadow-sm space-y-2 min-w-0 overflow-hidden">
+                  <h3 className="text-xs font-bold text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1">
+                    Payments & Expenses (Money Out)
+                  </h3>
+                  <div className="divide-y text-xs">
+                    {dailyPayments.length === 0 ? (
+                      <p className="text-muted-foreground py-4 text-center">No payments for selected period</p>
+                    ) : (
+                      dailyPayments.map((t: any) => (
+                        <div key={t.id} className="py-2 flex justify-between items-center gap-2">
+                          <div className="min-w-0">
+                            <span className="font-semibold block truncate">{t.category || t.reference_no || "Payment"}</span>
+                            <span className="text-[10px] text-muted-foreground">{t.date} • {t.notes || "Disbursement"}</span>
+                          </div>
+                          <span className="font-mono font-bold text-red-600 shrink-0">PKR {Number(t.credit || t.amount || 0).toLocaleString()}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB 3: BOOKING REPORT (Profit) */}
-      {currentTab === "booking-report" && (
+      {/* TAB 2: FINANCIAL REPORTS */}
+      {mainTab === "financial-reports" && (
         <div className="space-y-4">
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            parties={parties}
-            showPartyFilter={true}
-            showStatusFilter={true}
-            showServiceFilter={true}
-            showEntryTypeFilter={false}
-            searchPlaceholder="Find booking (ticket no, PNR, passport, pax, bill)..."
-          />
-
-          <TotalsBar
-            metrics={[
-              { label: "Total Invoiced", value: totalInvoiced, prefix: "PKR", highlight: "neutral" },
-              { label: "Total Vendor Payable", value: totalCost, prefix: "PKR", highlight: "red" },
-              { label: "Net Gross Profit", value: totalProfit, prefix: "PKR", highlight: "teal" },
-              { label: "Bookings", value: activeFilteredInvoices.length, highlight: "neutral" },
-            ]}
-          />
-
-          <div className="flex flex-wrap items-center justify-between text-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border text-slate-600 dark:text-slate-300 gap-2">
-            <span className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-              <span>📋</span> Quotation Conversion Pipeline:
-            </span>
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <span>Total Quotations: <strong className="text-slate-900 dark:text-white">{quoteStats.totalQuotes}</strong></span>
-              <span>Accepted: <strong className="text-emerald-600">{quoteStats.acceptedQuotes}</strong></span>
-              <span>Converted to Invoices: <strong className="text-teal-600">{quoteStats.convertedQuotes}</strong></span>
-              <span>Conversion Rate: <strong className="text-blue-600 font-bold">{quoteStats.conversionRate}%</strong></span>
-            </div>
-          </div>
-
-          <ExcelGrid
-            id="report_booking_profit"
-            data={bookingReportInvoices}
-            columns={bookingReportColumns}
-            keyExtractor={(b) => b.id}
-            title="Booking Wise Profit & Service Summary"
-            filename="Booking_Wise_Profit"
-            hideColumnsButton={true}
-            hideCopyButton={true}
-            hideExportButton={true}
-            renderExpandedRow={renderBookingReportExpandedRow}
-            exportLabel="Export"
-            exportIcon={<FileText className="w-3.5 h-3.5 text-rose-600" />}
-            onExportClick={() => setExportDialogOpen(true)}
-          />
-        </div>
-      )}
-
-      {/* TAB 4: FINANCIAL REPORTS */}
-      {currentTab === "financial-reports" && (
-        <div className="space-y-4">
-          {/* Top Filter Bar: Date range & Search filter */}
-          <FilterBar
-            filters={filters}
-            onChange={setFilters}
-            showPartyFilter={false}
-            showStatusFilter={false}
-            showServiceFilter={false}
-            showEntryTypeFilter={false}
-            searchPlaceholder="Search in accounts, services, categories..."
-          />
-
-          {/* 5 Toggle Buttons (Segmented Tabs) + Single Export Button */}
-          <div className="flex items-center justify-between gap-2 pb-1">
-            <div className="flex-1 overflow-x-auto no-scrollbar">
+          {/* 6 Financial Sub-Report Tabs (exact order) + Export Button */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
+            <div className="w-full sm:flex-1 overflow-x-auto no-scrollbar">
               <Tabs
                 value={financialSubReport}
                 onValueChange={(val) => handleFinancialModeChange(val as FinancialSubReport)}
                 className="w-full"
               >
-                <TabsList className="w-full justify-start overflow-x-auto h-11 p-1 bg-muted/60 border flex flex-nowrap shrink-0">
+                <TabsList className="inline-flex w-max min-w-full sm:w-auto justify-start h-11 p-1 bg-muted/60 border flex-nowrap">
                   <TabsTrigger
                     value="pnl"
                     className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
                   >
                     <TrendingUp className="w-4 h-4 text-emerald-600" />
-                    1. Profit & Loss Report
+                    1. Profit &amp; Loss
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="booking_report"
+                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
+                  >
+                    <TrendingUp className="w-4 h-4 text-teal-600" />
+                    2. Booking Report (Profit)
                   </TabsTrigger>
                   <TabsTrigger
                     value="accounts_summary"
                     className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
                   >
                     <Wallet className="w-4 h-4 text-blue-600" />
-                    2. Accounts Summary
+                    3. Account Summary
                   </TabsTrigger>
                   <TabsTrigger
                     value="assets_dues"
                     className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
                   >
                     <Scale className="w-4 h-4 text-purple-600" />
-                    3. Assets & Dues
+                    4. Assets
                   </TabsTrigger>
                   <TabsTrigger
                     value="monthly_income"
                     className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
                   >
                     <Calendar className="w-4 h-4 text-teal-600" />
-                    4. Monthly Income
+                    5. Monthly Income
                   </TabsTrigger>
                   <TabsTrigger
                     value="monthly_expenses"
                     className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
                   >
                     <FileText className="w-4 h-4 text-red-600" />
-                    5. Monthly Expenses
+                    6. Monthly Expenses
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
@@ -1362,14 +1374,78 @@ export default function ReportsHub() {
               variant="outline"
               size="sm"
               onClick={() => setExportDialogOpen(true)}
-              className="h-10 px-3 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0 mb-0.5"
+              className="w-full sm:w-auto h-10 px-3 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0"
             >
               <FileText className="w-3.5 h-3.5 text-rose-600" />
               <span>Export</span>
             </Button>
           </div>
 
-          {/* Top Summary Cards: Gross Booking Revenue, Cost of Sales, Operating Expenses, Net Agency Profit */}
+          {/* VIEW 2 (SECOND ITEM): BOOKING REPORT (Profit) */}
+          {financialSubReport === "booking_report" ? (
+            <div className="space-y-4">
+              <FilterBar
+                filters={filters}
+                onChange={setFilters}
+                parties={parties}
+                showPartyFilter={true}
+                showStatusFilter={true}
+                showServiceFilter={true}
+                showEntryTypeFilter={false}
+                searchPlaceholder="Find booking (ticket no, PNR, passport, pax, bill)..."
+              />
+
+              <TotalsBar
+                metrics={[
+                  { label: "Total Invoiced", value: totalInvoiced, prefix: "PKR", highlight: "neutral" },
+                  { label: "Total Vendor Payable", value: totalCost, prefix: "PKR", highlight: "red" },
+                  { label: "Net Gross Profit", value: totalProfit, prefix: "PKR", highlight: "teal" },
+                  { label: "Bookings", value: activeFilteredInvoices.length, highlight: "neutral" },
+                ]}
+              />
+
+              <div className="flex flex-wrap items-center justify-between text-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border text-slate-600 dark:text-slate-300 gap-2">
+                <span className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <span>📋</span> Quotation Conversion Pipeline:
+                </span>
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <span>Total Quotations: <strong className="text-slate-900 dark:text-white">{quoteStats.totalQuotes}</strong></span>
+                  <span>Accepted: <strong className="text-emerald-600">{quoteStats.acceptedQuotes}</strong></span>
+                  <span>Converted to Invoices: <strong className="text-teal-600">{quoteStats.convertedQuotes}</strong></span>
+                  <span>Conversion Rate: <strong className="text-blue-600 font-bold">{quoteStats.conversionRate}%</strong></span>
+                </div>
+              </div>
+
+              <ExcelGrid
+                id="report_booking_profit"
+                data={bookingReportInvoices}
+                columns={bookingReportColumns}
+                keyExtractor={(b) => b.id}
+                title="Booking Wise Profit & Service Summary"
+                filename="Booking_Wise_Profit"
+                hideColumnsButton={true}
+                hideCopyButton={true}
+                hideExportButton={true}
+                renderExpandedRow={renderBookingReportExpandedRow}
+                exportLabel="Export"
+                exportIcon={<FileText className="w-3.5 h-3.5 text-rose-600" />}
+                onExportClick={() => setExportDialogOpen(true)}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Top Filter Bar: Date range & Search filter */}
+              <FilterBar
+                filters={filters}
+                onChange={setFilters}
+                showPartyFilter={false}
+                showStatusFilter={false}
+                showServiceFilter={false}
+                showEntryTypeFilter={false}
+                searchPlaceholder="Search in accounts, services, categories..."
+              />
+
+              {/* Top Summary Cards: Gross Booking Revenue, Cost of Sales, Operating Expenses, Net Agency Profit */}
           {loadingInvoices || loadingExpenses ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               {[1, 2, 3, 4].map((i) => (
@@ -2539,6 +2615,8 @@ export default function ReportsHub() {
               </div>
             </div>
           )}
+            </>
+          )}
         </div>
       )}
 
@@ -2611,7 +2689,7 @@ export default function ReportsHub() {
       <ReportExportDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
-        reportTab={currentTab}
+        reportTab={exportReportTab}
         agency={agency || undefined}
         parties={statementParties}
         accounts={accounts}
@@ -2620,7 +2698,7 @@ export default function ReportsHub() {
         rawTransactions={rawTransactions}
         rawRefunds={rawRefunds}
         rawStatementData={unfilteredStatementData}
-        financialSubReport={financialSubReport}
+        financialSubReport={exportFinancialSubReport}
         initialDateRange={filters.dateRange}
         initialStartDate={filters.startDate}
         initialEndDate={filters.endDate}

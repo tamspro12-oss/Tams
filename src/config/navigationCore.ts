@@ -154,9 +154,9 @@ export const APP_NAVIGATION_CORE: readonly AppNavItemCore[] = [
   },
   {
     id: "reports",
-    label: "Reports",
-    mobileLabel: "Reports",
-    description: "Day book, statements & profit reports",
+    label: "Ledger & Reports",
+    mobileLabel: "Ledger & Reports",
+    description: "Account statement, day book & financial reports",
     href: "/app/reports",
     iconKey: "bar-chart-3",
     placements: { desktopSidebar: true, mobileBottomBar: true, mobileMore: false },
@@ -208,7 +208,7 @@ export const APP_NAVIGATION_CORE: readonly AppNavItemCore[] = [
   {
     id: "financial-reports",
     label: "Financial Reports",
-    description: "P&L, accounts summary & dues",
+    description: "P&L, booking profit, accounts & dues",
     href: "/app/reports?tab=financial-reports",
     iconKey: "bar-chart-3",
     colorClass: "text-teal-500 bg-teal-50 dark:bg-teal-950/40",

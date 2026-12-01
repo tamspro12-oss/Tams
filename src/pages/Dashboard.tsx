@@ -370,7 +370,7 @@ export default function Dashboard() {
 
           {/* Card 4: PROFIT THIS MONTH */}
           <div
-            onClick={() => navigate(`/app/reports?tab=booking-report&month=${format(selectedMonth, 'yyyy-MM')}`)}
+            onClick={() => navigate(`/app/reports?tab=financial-reports&mode=booking_report&month=${format(selectedMonth, 'yyyy-MM')}`)}
             className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-xs p-4 flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-emerald-500/50 cursor-pointer group"
           >
             <div className="flex justify-between items-center mb-2">
@@ -386,7 +386,7 @@ export default function Dashboard() {
                 <CopyValue isAmount={true} value={profitThisMonth} displayValue={formatCurrency(profitThisMonth)} label="profit" />
               </p>
               <span className="text-[10px] text-emerald-600 font-medium group-hover:underline">
-                Reports P&L →
+                Ledger &amp; Reports →
               </span>
             </div>
           </div>
@@ -416,7 +416,7 @@ export default function Dashboard() {
 
           {/* Card 6: OVERDUE INVOICES */}
           <div
-            onClick={() => navigate("/app/reports?tab=account-statement&overdue=all&unpaid=1")}
+            onClick={() => navigate("/app/reports?tab=ledger&section=account-statement&overdue=all&unpaid=1")}
             className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-xs p-4 flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-red-500/50 cursor-pointer group"
           >
             <div className="flex justify-between items-center mb-2">
