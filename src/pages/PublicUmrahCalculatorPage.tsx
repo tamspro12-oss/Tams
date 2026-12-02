@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calculator, Copy, Check, ArrowRight, RotateCcw } from "lucide-react";
+import { Copy, Check, ArrowRight, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,9 @@ import { PublicErrorBoundary } from "@/components/public/PublicErrorBoundary";
 import { PRODUCTION_APP_ORIGIN } from "@/lib/authRedirect";
 
 type RoomType = "sharing" | "quint" | "quad" | "triple" | "double";
+
+const DEFAULT_SAR_RATE = 76;
+const DEFAULT_ROOM_TYPE: RoomType = "quad";
 
 const ROOM_DIVISORS: Record<RoomType, { label: string; divisor: number }> = {
   sharing: { label: "Sharing (5 beds)", divisor: 5 },
@@ -49,38 +52,57 @@ const CALCULATOR_FAQS = [
   },
 ];
 
+function safeNonNegative(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function parseNumericInput(raw: string): number {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function formatNumber(n: number): string {
+  if (!Number.isFinite(n)) return "0";
   return Math.round(n).toLocaleString("en-PK");
 }
 
 function PublicUmrahCalculatorContent() {
-  const [sarRate, setSarRate] = useState(74.5);
-  const [roomType, setRoomType] = useState<RoomType>("quad");
-  const [makkahNights, setMakkahNights] = useState(7);
-  const [makkahRateSar, setMakkahRateSar] = useState(400);
-  const [madinahNights, setMadinahNights] = useState(7);
-  const [madinahRateSar, setMadinahRateSar] = useState(320);
-  const [visaSar, setVisaSar] = useState(550);
-  const [transportSar, setTransportSar] = useState(150);
-  const [ticketPkr, setTicketPkr] = useState(145000);
-  const [marginPkr, setMarginPkr] = useState(15000);
-  const [adults, setAdults] = useState(4);
+  const [sarRate, setSarRate] = useState(DEFAULT_SAR_RATE);
+  const [roomType, setRoomType] = useState<RoomType>(DEFAULT_ROOM_TYPE);
+  const [makkahNights, setMakkahNights] = useState(0);
+  const [makkahRateSar, setMakkahRateSar] = useState(0);
+  const [madinahNights, setMadinahNights] = useState(0);
+  const [madinahRateSar, setMadinahRateSar] = useState(0);
+  const [visaSar, setVisaSar] = useState(0);
+  const [transportSar, setTransportSar] = useState(0);
+  const [ticketPkr, setTicketPkr] = useState(0);
+  const [marginPkr, setMarginPkr] = useState(0);
+  const [adults, setAdults] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const calc = useMemo(() => {
-    const divisor = ROOM_DIVISORS[roomType].divisor;
-    const safeRate = Math.max(0, Number(sarRate) || 0);
-    const safeAdults = Math.max(1, Math.floor(Number(adults) || 1));
+    const rawDivisor = ROOM_DIVISORS[roomType]?.divisor ?? 0;
+    const divisor = Number.isFinite(rawDivisor) && rawDivisor > 0 ? rawDivisor : 0;
+    const safeRate = safeNonNegative(Number(sarRate));
+    const safeAdults = Math.floor(safeNonNegative(Number(adults)));
+    const safeMakkahNights = safeNonNegative(Number(makkahNights));
+    const safeMakkahRate = safeNonNegative(Number(makkahRateSar));
+    const safeMadinahNights = safeNonNegative(Number(madinahNights));
+    const safeMadinahRate = safeNonNegative(Number(madinahRateSar));
+    const safeVisa = safeNonNegative(Number(visaSar));
+    const safeTransport = safeNonNegative(Number(transportSar));
+    const safeTicket = safeNonNegative(Number(ticketPkr));
+    const safeMargin = safeNonNegative(Number(marginPkr));
 
-    const makkahPerPersonSar = (Math.max(0, makkahNights) * Math.max(0, makkahRateSar)) / divisor;
-    const madinahPerPersonSar = (Math.max(0, madinahNights) * Math.max(0, madinahRateSar)) / divisor;
+    const makkahPerPersonSar = divisor > 0 ? (safeMakkahNights * safeMakkahRate) / divisor : 0;
+    const madinahPerPersonSar = divisor > 0 ? (safeMadinahNights * safeMadinahRate) / divisor : 0;
     const hotelPerPersonSar = makkahPerPersonSar + madinahPerPersonSar;
-    const landTotalSar = hotelPerPersonSar + Math.max(0, visaSar) + Math.max(0, transportSar);
+    const landTotalSar = hotelPerPersonSar + safeVisa + safeTransport;
     const landTotalPkr = landTotalSar * safeRate;
-    const costPerPersonPkr = landTotalPkr + Math.max(0, ticketPkr);
-    const sellingPerPersonPkr = costPerPersonPkr + Math.max(0, marginPkr);
+    const costPerPersonPkr = landTotalPkr + safeTicket;
+    const sellingPerPersonPkr = costPerPersonPkr + safeMargin;
     const totalGroupPkr = sellingPerPersonPkr * safeAdults;
-    const totalProfitPkr = Math.max(0, marginPkr) * safeAdults;
+    const totalProfitPkr = safeMargin * safeAdults;
 
     return {
       hotelPerPersonSar,
@@ -107,17 +129,17 @@ function PublicUmrahCalculatorContent() {
   ]);
 
   const handleReset = () => {
-    setSarRate(74.5);
-    setRoomType("quad");
-    setMakkahNights(7);
-    setMakkahRateSar(400);
-    setMadinahNights(7);
-    setMadinahRateSar(320);
-    setVisaSar(550);
-    setTransportSar(150);
-    setTicketPkr(145000);
-    setMarginPkr(15000);
-    setAdults(4);
+    setSarRate(DEFAULT_SAR_RATE);
+    setRoomType(DEFAULT_ROOM_TYPE);
+    setMakkahNights(0);
+    setMakkahRateSar(0);
+    setMadinahNights(0);
+    setMadinahRateSar(0);
+    setVisaSar(0);
+    setTransportSar(0);
+    setTicketPkr(0);
+    setMarginPkr(0);
+    setAdults(0);
   };
 
   const handleCopyQuote = async () => {
@@ -196,56 +218,46 @@ function PublicUmrahCalculatorContent() {
 
       <PublicHeader currentPath="/umrah-cost-calculator" />
 
-      <main className="flex-1 py-10 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-[1120px] mx-auto w-full space-y-10">
-        <div className="text-center max-w-3xl mx-auto">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--tint,#E4F2EF)] border border-[var(--border,#E5E0D3)] text-[var(--primary,#0F5C63)] flex items-center justify-center mx-auto mb-4 shadow-xs">
-            <Calculator className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-          <span className="text-xs font-semibold tracking-widest uppercase text-[var(--primary,#0F5C63)] block mb-2">
+      <main className="flex-1 pt-4 sm:pt-5 pb-10 px-4 sm:px-6 lg:px-8 max-w-[1200px] mx-auto w-full">
+        <div className="text-center mb-4">
+          <span className="text-[11px] font-semibold tracking-widest uppercase text-[var(--primary,#0F5C63)] block mb-0.5">
             FREE PAKISTAN UMRAH TOOL
           </span>
-          <h1 className="text-3xl sm:text-4xl font-bold text-[var(--ink,#0B1F2A)] tracking-tight">
+          <h1 className="text-xl sm:text-2xl lg:text-[26px] font-bold text-[var(--ink,#0B1F2A)] tracking-tight leading-tight">
             Free SAR-to-PKR Umrah Cost Calculator
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-[var(--body,#4A5A63)] leading-relaxed">
-            Instantly calculate per-person and family Umrah package prices in PKR for Sharing, Quint, Quad, Triple, and Double rooms—no login required.
-          </p>
         </div>
 
         {/* Interactive Calculator */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-6 space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-[var(--ink,#0B1F2A)]">Package Inputs</h2>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary,#0F5C63)] hover:underline"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset defaults</span>
-              </button>
-            </div>
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-7 tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-4 sm:p-5 space-y-3">
+            <h2 className="text-base font-bold text-[var(--ink,#0B1F2A)]">Package Inputs</h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3 gap-y-2.5">
+              {/* Row 1 */}
               <div>
-                <Label htmlFor="sar-rate">SAR to PKR Rate</Label>
+                <Label htmlFor="sar-rate" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  SAR to PKR Rate
+                </Label>
                 <Input
                   id="sar-rate"
                   type="number"
                   step="0.1"
+                  min={0}
                   value={sarRate}
-                  onChange={(e) => setSarRate(Number(e.target.value))}
-                  className="mt-1"
+                  onChange={(e) => setSarRate(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
                 />
               </div>
               <div>
-                <Label htmlFor="room-type">Room Sharing Type</Label>
+                <Label htmlFor="room-type" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Room Sharing Type
+                </Label>
                 <select
                   id="room-type"
                   value={roomType}
                   onChange={(e) => setRoomType(e.target.value as RoomType)}
-                  className="mt-1 w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="mt-1 w-full h-9 rounded-md border border-input bg-background px-2.5 py-1 text-sm"
                 >
                   {Object.entries(ROOM_DIVISORS).map(([key, info]) => (
                     <option key={key} value={key}>
@@ -255,131 +267,174 @@ function PublicUmrahCalculatorContent() {
                 </select>
               </div>
               <div>
-                <Label htmlFor="makkah-nights">Makkah Hotel Nights</Label>
-                <Input
-                  id="makkah-nights"
-                  type="number"
-                  value={makkahNights}
-                  onChange={(e) => setMakkahNights(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="makkah-rate">Makkah Room Rate / Night (SAR)</Label>
-                <Input
-                  id="makkah-rate"
-                  type="number"
-                  value={makkahRateSar}
-                  onChange={(e) => setMakkahRateSar(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="madinah-nights">Madinah Hotel Nights</Label>
-                <Input
-                  id="madinah-nights"
-                  type="number"
-                  value={madinahNights}
-                  onChange={(e) => setMadinahNights(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="madinah-rate">Madinah Room Rate / Night (SAR)</Label>
-                <Input
-                  id="madinah-rate"
-                  type="number"
-                  value={madinahRateSar}
-                  onChange={(e) => setMadinahRateSar(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="visa-sar">Saudi Visa (SAR / person)</Label>
-                <Input
-                  id="visa-sar"
-                  type="number"
-                  value={visaSar}
-                  onChange={(e) => setVisaSar(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="transport-sar">Transport &amp; Ziyarat (SAR / person)</Label>
-                <Input
-                  id="transport-sar"
-                  type="number"
-                  value={transportSar}
-                  onChange={(e) => setTransportSar(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ticket-pkr">Return Air Ticket (PKR / person)</Label>
-                <Input
-                  id="ticket-pkr"
-                  type="number"
-                  value={ticketPkr}
-                  onChange={(e) => setTicketPkr(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="margin-pkr">Agency Margin (PKR / person)</Label>
-                <Input
-                  id="margin-pkr"
-                  type="number"
-                  value={marginPkr}
-                  onChange={(e) => setMarginPkr(Number(e.target.value))}
-                  className="mt-1"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Label htmlFor="adults-count">Number of Adults / Pilgrims</Label>
+                <Label htmlFor="adults-count" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Number of Adults
+                </Label>
                 <Input
                   id="adults-count"
                   type="number"
-                  min={1}
+                  min={0}
                   value={adults}
-                  onChange={(e) => setAdults(Number(e.target.value))}
-                  className="mt-1"
+                  onChange={(e) => setAdults(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
                 />
+              </div>
+
+              {/* Row 2 */}
+              <div>
+                <Label htmlFor="makkah-nights" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Makkah Nights
+                </Label>
+                <Input
+                  id="makkah-nights"
+                  type="number"
+                  min={0}
+                  value={makkahNights}
+                  onChange={(e) => setMakkahNights(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="makkah-rate" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Makkah Rate/Night (SAR)
+                </Label>
+                <Input
+                  id="makkah-rate"
+                  type="number"
+                  min={0}
+                  value={makkahRateSar}
+                  onChange={(e) => setMakkahRateSar(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="visa-sar" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Saudi Visa (SAR)
+                </Label>
+                <Input
+                  id="visa-sar"
+                  type="number"
+                  min={0}
+                  value={visaSar}
+                  onChange={(e) => setVisaSar(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+
+              {/* Row 3 */}
+              <div>
+                <Label htmlFor="madinah-nights" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Madinah Nights
+                </Label>
+                <Input
+                  id="madinah-nights"
+                  type="number"
+                  min={0}
+                  value={madinahNights}
+                  onChange={(e) => setMadinahNights(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="madinah-rate" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Madinah Rate/Night (SAR)
+                </Label>
+                <Input
+                  id="madinah-rate"
+                  type="number"
+                  min={0}
+                  value={madinahRateSar}
+                  onChange={(e) => setMadinahRateSar(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="transport-sar" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Transport &amp; Ziyarat (SAR)
+                </Label>
+                <Input
+                  id="transport-sar"
+                  type="number"
+                  min={0}
+                  value={transportSar}
+                  onChange={(e) => setTransportSar(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+
+              {/* Row 4 */}
+              <div>
+                <Label htmlFor="ticket-pkr" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Return Air Ticket (PKR)
+                </Label>
+                <Input
+                  id="ticket-pkr"
+                  type="number"
+                  min={0}
+                  value={ticketPkr}
+                  onChange={(e) => setTicketPkr(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="margin-pkr" className="text-xs font-medium text-[var(--body,#4A5A63)] leading-tight block truncate">
+                  Agency Margin (PKR)
+                </Label>
+                <Input
+                  id="margin-pkr"
+                  type="number"
+                  min={0}
+                  value={marginPkr}
+                  onChange={(e) => setMarginPkr(parseNumericInput(e.target.value))}
+                  className="mt-1 h-9 px-2.5 py-1 text-sm"
+                />
+              </div>
+              <div className="flex items-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleReset}
+                  className="w-full h-9 px-2.5 rounded-md text-xs font-semibold gap-1.5 text-[var(--primary,#0F5C63)] border-[var(--border,#E5E0D3)] hover:bg-[var(--tint,#E4F2EF)]"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset defaults</span>
+                </Button>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5 tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-6 space-y-5">
-            <h2 className="text-lg font-bold text-[var(--ink,#0B1F2A)]">Live SAR &amp; PKR Breakdown</h2>
-            <dl className="space-y-3 text-sm">
-              <div className="flex justify-between py-2 border-b border-[var(--border,#E5E0D3)]">
+          <div className="lg:col-span-5 tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-4 sm:p-5 flex flex-col justify-between space-y-3">
+            <h2 className="text-base font-bold text-[var(--ink,#0B1F2A)]">Live SAR &amp; PKR Breakdown</h2>
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between py-1.5 border-b border-[var(--border,#E5E0D3)]">
                 <dt className="text-[var(--body,#4A5A63)]">Hotel Share / Person (SAR)</dt>
                 <dd className="font-semibold tabular-nums">SAR {formatNumber(calc.hotelPerPersonSar)}</dd>
               </div>
-              <div className="flex justify-between py-2 border-b border-[var(--border,#E5E0D3)]">
+              <div className="flex justify-between py-1.5 border-b border-[var(--border,#E5E0D3)]">
                 <dt className="text-[var(--body,#4A5A63)]">Total Land Package (SAR)</dt>
                 <dd className="font-semibold tabular-nums">SAR {formatNumber(calc.landTotalSar)}</dd>
               </div>
-              <div className="flex justify-between py-2 border-b border-[var(--border,#E5E0D3)]">
+              <div className="flex justify-between py-1.5 border-b border-[var(--border,#E5E0D3)]">
                 <dt className="text-[var(--body,#4A5A63)]">Land Package in PKR</dt>
                 <dd className="font-semibold tabular-nums">PKR {formatNumber(calc.landTotalPkr)}</dd>
               </div>
-              <div className="flex justify-between py-2 border-b border-[var(--border,#E5E0D3)]">
+              <div className="flex justify-between py-1.5 border-b border-[var(--border,#E5E0D3)]">
                 <dt className="text-[var(--body,#4A5A63)]">Agency Cost / Person</dt>
                 <dd className="font-semibold tabular-nums">PKR {formatNumber(calc.costPerPersonPkr)}</dd>
               </div>
-              <div className="flex justify-between py-2.5 bg-[var(--tint,#E4F2EF)] px-3 rounded-xl">
+              <div className="flex justify-between items-center py-2 bg-[var(--tint,#E4F2EF)] px-3 rounded-xl">
                 <dt className="font-bold text-[var(--ink,#0B1F2A)]">Selling Price / Person</dt>
-                <dd className="font-bold text-lg text-[var(--primary,#0F5C63)] tabular-nums">
+                <dd className="font-bold text-base sm:text-lg text-[var(--primary,#0F5C63)] tabular-nums">
                   PKR {formatNumber(calc.sellingPerPersonPkr)}
                 </dd>
               </div>
-              <div className="flex justify-between py-2">
+              <div className="flex justify-between py-1.5">
                 <dt className="font-semibold text-[var(--ink,#0B1F2A)]">
                   Total for {calc.safeAdults} Adults
                 </dt>
                 <dd className="font-bold tabular-nums">PKR {formatNumber(calc.totalGroupPkr)}</dd>
               </div>
-              <div className="flex justify-between py-1 text-xs text-[var(--body,#4A5A63)]">
+              <div className="flex justify-between py-0.5 text-xs text-[var(--body,#4A5A63)]">
                 <dt>Estimated Agency Profit</dt>
                 <dd className="font-semibold text-[var(--primary,#0F5C63)] tabular-nums">
                   PKR {formatNumber(calc.totalProfitPkr)}
@@ -387,11 +442,11 @@ function PublicUmrahCalculatorContent() {
               </div>
             </dl>
 
-            <div className="space-y-2.5 pt-2">
+            <div className="space-y-2 pt-1">
               <Button
                 type="button"
                 onClick={handleCopyQuote}
-                className="tams-btn-primary w-full h-11 rounded-xl text-sm font-semibold gap-2 bg-[var(--primary,#0F5C63)] text-white"
+                className="tams-btn-primary w-full h-9 rounded-xl text-xs sm:text-sm font-semibold gap-2 bg-[var(--primary,#0F5C63)] text-white"
               >
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 <span>{copied ? "Copied Quote!" : "Copy WhatsApp Quote"}</span>
@@ -399,7 +454,7 @@ function PublicUmrahCalculatorContent() {
               <Link to="/signup" className="block">
                 <Button
                   variant="outline"
-                  className="tams-btn-secondary w-full h-11 rounded-xl text-sm font-semibold gap-2"
+                  className="tams-btn-secondary w-full h-9 rounded-xl text-xs sm:text-sm font-semibold gap-2"
                 >
                   <span>Save Branded PDF Quote in TAMS Pro</span>
                   <ArrowRight className="w-4 h-4" />
@@ -410,7 +465,7 @@ function PublicUmrahCalculatorContent() {
         </section>
 
         {/* FAQs */}
-        <section className="space-y-4">
+        <section className="mt-12 lg:mt-24 space-y-4">
           <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink,#0B1F2A)]">
             Umrah Cost Calculator — Frequently Asked Questions
           </h2>
