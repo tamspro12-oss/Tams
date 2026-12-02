@@ -97,7 +97,25 @@ Organized into four synchronized registers with automatic double-entry accountin
 | **Yearly Plan** | **PKR 9,999** | Per year | **50% OFF** (was PKR 19,999/year) | 14-day free trial | Everything in Monthly, priority support, advanced reports, unlimited bookings, custom PDF branding |
 
 - **Zero Per-Booking Fees:** TAMS Pro charges a flat subscription in PKR with no commission or per-ticket fee.
-- **How to Sign Up:** Visit https://tamspro.online/signup, enter your Agency Name, Phone Number, Email Address, and Password, confirm your email, and start the 14-day free trial immediately.
+- **How to Sign Up:** Visit `tamspro.online` and click Sign Up Free, enter your Agency Name, Phone Number, Email Address, and Password, confirm your email, and start the 14-day free trial immediately.
+
+---
+
+## 4B. TAMS Pro vs. Excel vs. Paper Khata (Pakistan Comparison Matrix)
+
+| Capability | Paper Khata Register | Excel Spreadsheets | TAMS Pro (Cloud PKR ERP) |
+|---|---|---|---|
+| **Booking Entry** | 3 separate manual registers | Copy-paste across fragile tabs | Single entry posts Client DR, Vendor CR & Profit |
+| **Umrah Costing** | Pocket calculator | Disconnected sheet | Built-in SAR-to-PKR calculator (Sharing to Double) |
+| **Invoices & Vouchers** | Carbon paper slips | Manual Word/PDF export | One-click branded PDF Invoices, CRV, CPV & Vouchers |
+| **Sub-Agent (Both) Ledger** | Manual netting errors | Formula errors | Unified Client/Vendor/Both running PKR ledger |
+| **Multi-Staff Security** | Anyone can alter book | Anyone can copy/delete file | Role-based permissions + PostgreSQL RLS + Edit Audit |
+
+---
+
+## 4C. Pakistan Market & City Coverage
+
+TAMS Pro is built exclusively for the Pakistani travel industry (`en-PK`, `PKR` accounting, local Pakistani bank registers, SAR-to-PKR Umrah conversion) and serves ticketing, Umrah, and visa agencies across Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Sialkot, Gujranwala, Jhelum, Abbottabad, Quetta, and Hyderabad.
 
 ---
 
@@ -126,6 +144,10 @@ Yes. TAMS Pro generates sequential, branded PDF booking invoices, Cash/Bank rece
 ## 6. Public URLs & Resources
 
 - Homepage: https://tamspro.online/
+- Free Umrah Cost Calculator: https://tamspro.online/umrah-cost-calculator
+- Umrah Agency Software: https://tamspro.online/umrah-agency-software
+- Airline Ticketing Software: https://tamspro.online/airline-ticketing-software
+- Travel Agency Accounting Software: https://tamspro.online/travel-agency-accounting-software
 - Features: https://tamspro.online/features
 - Pricing: https://tamspro.online/pricing
 - Blogs & Guides: https://tamspro.online/blogs
@@ -133,10 +155,9 @@ Yes. TAMS Pro generates sequential, branded PDF booking invoices, Cash/Bank rece
 - FAQ: https://tamspro.online/faq
 - Contact: https://tamspro.online/contact
 - Install PWA: https://tamspro.online/install
-- Sign Up: https://tamspro.online/signup
-- Login: https://tamspro.online/login
 - Privacy Policy: https://tamspro.online/privacy
 - Terms & Conditions: https://tamspro.online/terms
 - Refund & Cancellation Policy: https://tamspro.online/refund-policy
 - XML Sitemap: https://tamspro.online/sitemap.xml
+- RSS Feed: https://tamspro.online/rss.xml
 

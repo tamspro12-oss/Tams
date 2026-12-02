@@ -4,6 +4,10 @@
 
 User-agent: *
 Allow: /
+Allow: /umrah-cost-calculator
+Allow: /umrah-agency-software
+Allow: /airline-ticketing-software
+Allow: /travel-agency-accounting-software
 Allow: /features
 Allow: /pricing
 Allow: /blogs
@@ -18,6 +22,7 @@ Allow: /refund-policy
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /sitemap.xml
+Allow: /rss.xml
 Disallow: /app
 Disallow: /app/
 Disallow: /app/dashboard
@@ -154,6 +159,90 @@ Disallow: /confirm-email
 Disallow: /subscription-expired
 
 User-agent: CCBot
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: Claude-User
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: Perplexity-User
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: DuckAssistBot
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: Meta-ExternalAgent
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: Amazonbot
+Allow: /
+Disallow: /app
+Disallow: /app/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
+Disallow: /auth
+Disallow: /reset-password
+Disallow: /verify-email
+Disallow: /confirm-email
+Disallow: /subscription-expired
+
+User-agent: MistralAI-User
 Allow: /
 Disallow: /app
 Disallow: /app/

@@ -184,9 +184,14 @@ function BlogDetailContent() {
   const displayDate = formatBlogDate(post?.published_at || post?.created_at);
   const readMinutes = getPostReadMinutes(post);
 
-  const seoTitle = post
-    ? (post.seo_title?.trim() || `${post.title} — TAMS Pro`)
+  const rawSeoTitle = post
+    ? post.seo_title?.trim() || post.title
     : "Blog Article — TAMS Pro";
+  const seoTitle = post
+    ? /tams\s*pro/i.test(rawSeoTitle)
+      ? rawSeoTitle
+      : `${rawSeoTitle} | TAMS Pro Blog`
+    : rawSeoTitle;
   const seoDescription = post
     ? (post.seo_description?.trim() ||
       post.excerpt?.trim() ||
@@ -220,6 +225,8 @@ function BlogDetailContent() {
     const articleSchema = {
       "@context": "https://schema.org",
       "@type": "Article",
+      "@id": `${shareUrl}#article`,
+      inLanguage: "en-PK",
       headline: post.title,
       description: seoDescription,
       image: [schemaImage],
@@ -234,6 +241,7 @@ function BlogDetailContent() {
         url: PRODUCTION_APP_ORIGIN,
       },
       publisher: {
+        "@id": `${PRODUCTION_APP_ORIGIN}/#organization`,
         "@type": "Organization",
         name: "TAMS Pro",
         url: PRODUCTION_APP_ORIGIN,

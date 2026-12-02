@@ -27,8 +27,9 @@ export interface SiteSettingRow {
 export const SITE_SETTINGS_QUERY_KEY = ["public-site-settings"] as const;
 
 export const DEFAULT_LANDING_HERO: LandingHeroSettings = {
-  heading: "Travel Agency Management System",
-  subtitle: "Bookings, visas, accounts and vouchers, everything in one place.",
+  heading: "Travel Agency Management Software in Pakistan",
+  subtitle:
+    "Cloud bookings, SAR-to-PKR Umrah calculator, branded PDF invoices, vouchers, and double-entry PKR ledgers in one place.",
 };
 
 export const DEFAULT_PRICING_SETTINGS: PricingPageSettings = {

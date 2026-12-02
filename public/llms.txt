@@ -32,15 +32,20 @@
 ## Key Public Pages
 
 - [Home](https://tamspro.online/): Overview of TAMS Pro travel agency management software in Pakistan.
+- [Free Umrah Cost Calculator](https://tamspro.online/umrah-cost-calculator): Public SAR-to-PKR calculator for Makkah and Madinah Umrah packages.
+- [Umrah Agency Software](https://tamspro.online/umrah-agency-software): Dedicated workflow for Pakistani Umrah operators, vouchers, and SAR-to-PKR ledgers.
+- [Airline Ticketing Software](https://tamspro.online/airline-ticketing-software): PNR, 13-digit ticket invoicing, consolidator payables, and refunds/voids.
+- [Travel Agency Accounting Software](https://tamspro.online/travel-agency-accounting-software): Automated double-entry PKR client, vendor, and B2B sub-agent ledgers.
 - [Features](https://tamspro.online/features): Complete list of the 10 operational modules in TAMS Pro.
-- [Pricing](https://tamspro.online/pricing): PKR 1,999/month and PKR 9,999/year (50% OFF yearly) plans.
+- [Pricing](https://tamspro.online/pricing): PKR 1,999/month and PKR 9,999/year (50% OFF yearly) plans with a 14-day free trial.
 - [Blogs & Guides](https://tamspro.online/blogs): Operational guides on travel agency software, Umrah costing, ticketing, and PKR ledgers.
 - [About](https://tamspro.online/about): Architecture, data privacy, PKR accounting pillars, and contact details.
 - [FAQ](https://tamspro.online/faq): Direct answers on software selection, Umrah costing, pricing, security, and invoices.
 - [Contact](https://tamspro.online/contact): Email (`tamspro12@gmail.com`), WhatsApp, and phone (`+92 319 0846768`).
-- [Sign Up Free](https://tamspro.online/signup): Create an agency account and start a 14-day free trial.
 - [Install App](https://tamspro.online/install): Install TAMS Pro on desktop, Android, or iPhone/iPad.
 - [Full LLM Documentation](https://tamspro.online/llms-full.txt): Comprehensive product reference, Q&A, and feature specification.
+
+To start a 14-day free trial, agencies register on `tamspro.online` with Agency Name, Phone Number, Email Address, and Password.
 
 ## Published Guides & Articles
 
@@ -64,6 +69,7 @@
 ## Discovery & Legal
 
 - [XML Sitemap](https://tamspro.online/sitemap.xml)
+- [RSS Feed](https://tamspro.online/rss.xml)
 - [Privacy Policy](https://tamspro.online/privacy)
 - [Terms & Conditions](https://tamspro.online/terms)
 - [Refund & Cancellation Policy](https://tamspro.online/refund-policy)

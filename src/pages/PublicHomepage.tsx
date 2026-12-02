@@ -60,17 +60,68 @@ function HomepageContent() {
 
   const latestPosts = useMemo(() => (blogsData?.posts ?? []).slice(0, 3), [blogsData?.posts]);
 
+  const HOME_FAQS = useMemo(
+    () => [
+      {
+        question: "What is the best travel agency management software in Pakistan?",
+        answer:
+          "TAMS Pro (https://tamspro.online) is cloud travel agency management software built specifically for Pakistani airline ticketing, Umrah, and visa agencies, combining PNR invoicing, an integrated SAR-to-PKR Umrah Cost Calculator, branded PDF vouchers, and automated double-entry PKR client and vendor ledgers.",
+      },
+      {
+        question: "How much does TAMS Pro cost in Pakistan?",
+        answer:
+          "TAMS Pro starts with a 14-day free trial. Paid plans are PKR 1,999/month on the Monthly Plan or PKR 9,999/year on the Yearly Plan (50% OFF from PKR 19,999), with zero per-booking fees.",
+      },
+      {
+        question: "Does TAMS Pro calculate Umrah packages in SAR and PKR?",
+        answer:
+          "Yes. TAMS Pro includes a built-in SAR-to-PKR Umrah Cost Calculator for Makkah and Madinah hotels across Sharing, Quint, Quad, Triple, and Double room categories, plus visa, transport, ziyarat, and airfare.",
+      },
+      {
+        question: "Does TAMS Pro manage both client receivables and vendor payables?",
+        answer:
+          "Yes. Every booking invoice posts the client receivable and supplier payable in PKR automatically, and supports Client, Vendor, and Both (B2B sub-agent) ledger accounts.",
+      },
+      {
+        question: "Can I generate branded PDF invoices and Umrah vouchers?",
+        answer:
+          "Yes. TAMS Pro generates sequential branded PDF booking invoices, Cash/Bank receipt vouchers (CRV), payment vouchers (CPV), quotations, and Makkah/Madinah hotel vouchers carrying your agency logo.",
+      },
+      {
+        question: "Is my travel agency data private and backed up?",
+        answer:
+          "Yes. Every agency workspace is isolated at the database layer using PostgreSQL Row-Level Security (RLS), and you can export full JSON, Excel, or PDF backups anytime from Settings.",
+      },
+    ],
+    []
+  );
+
   const homepageJsonLd = useMemo(
     () => [
       {
         "@context": "https://schema.org",
         "@type": "Organization",
+        "@id": `${PRODUCTION_APP_ORIGIN}/#organization`,
         name: "TAMS Pro",
+        alternateName: "Travel Agency Management System",
         url: PRODUCTION_APP_ORIGIN,
-        logo: `${PRODUCTION_APP_ORIGIN}/logo.png`,
+        logo: {
+          "@type": "ImageObject",
+          url: `${PRODUCTION_APP_ORIGIN}/logo.png`,
+        },
         email: "tamspro12@gmail.com",
         telephone: "+92-319-0846768",
-        areaServed: "PK",
+        areaServed: [
+          { "@type": "Country", name: "Pakistan" },
+          { "@type": "City", name: "Lahore" },
+          { "@type": "City", name: "Karachi" },
+          { "@type": "City", name: "Islamabad" },
+          { "@type": "City", name: "Rawalpindi" },
+          { "@type": "City", name: "Faisalabad" },
+          { "@type": "City", name: "Multan" },
+          { "@type": "City", name: "Peshawar" },
+          { "@type": "City", name: "Sialkot" },
+        ],
         contactPoint: {
           "@type": "ContactPoint",
           telephone: "+92-319-0846768",
@@ -83,9 +134,11 @@ function HomepageContent() {
       {
         "@context": "https://schema.org",
         "@type": "WebSite",
+        "@id": `${PRODUCTION_APP_ORIGIN}/#website`,
         name: "TAMS Pro",
         url: PRODUCTION_APP_ORIGIN,
         inLanguage: "en-PK",
+        publisher: { "@id": `${PRODUCTION_APP_ORIGIN}/#organization` },
         potentialAction: {
           "@type": "SearchAction",
           target: `${PRODUCTION_APP_ORIGIN}/blogs?q={search_term_string}`,
@@ -95,11 +148,27 @@ function HomepageContent() {
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
+        "@id": `${PRODUCTION_APP_ORIGIN}/#software`,
         name: "TAMS Pro",
         applicationCategory: "BusinessApplication",
-        operatingSystem: "Web",
+        operatingSystem: "Web, Windows, macOS, Android, iOS",
+        softwareVersion: "3.8.0",
+        inLanguage: ["en-PK", "ur"],
         areaServed: "PK",
         url: PRODUCTION_APP_ORIGIN,
+        publisher: { "@id": `${PRODUCTION_APP_ORIGIN}/#organization` },
+        screenshot: `${PRODUCTION_APP_ORIGIN}/og-image.png`,
+        softwareHelp: { "@type": "CreativeWork", url: `${PRODUCTION_APP_ORIGIN}/faq` },
+        featureList: [
+          "Airline Ticketing & PNR Invoicing",
+          "SAR-to-PKR Umrah Cost Calculator",
+          "Makkah & Madinah Hotel & Transport Vouchers",
+          "Automated Double-Entry PKR Client & Vendor Ledgers",
+          "Cash & Bank Receipt/Payment Vouchers (CRV/CPV)",
+          "Visa Application & Expiry Tracking",
+          "Branded PDF Quotations & Invoices",
+          "Profit & Loss & Overdue Aging Reports",
+        ],
         description:
           "TAMS Pro is cloud travel agency management software built for Pakistani airline ticketing, Umrah, and visa agencies to manage bookings, Umrah package costing, quotations, branded PDF invoices, vouchers, and PKR client and vendor ledgers.",
         offers: [
@@ -131,8 +200,20 @@ function HomepageContent() {
           },
         ],
       },
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        mainEntity: HOME_FAQS.map((item) => ({
+          "@type": "Question",
+          name: item.question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.answer,
+          },
+        })),
+      },
     ],
-    []
+    [HOME_FAQS]
   );
 
   return (
@@ -218,6 +299,146 @@ function HomepageContent() {
               <span>View all features</span>
               <ArrowRight className="w-4 h-4 text-[var(--primary,#0F5C63)] group-hover:translate-x-0.5 group-hover:transition-transform group-hover:duration-200" strokeWidth={1.75} />
             </Link>
+          </div>
+        </section>
+
+        {/* Section B2: Answer-First Overview & 4 Dedicated Pakistan Workflows */}
+        <section className="w-full space-y-6" aria-labelledby="pakistan-workflows-heading">
+          <div className="tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-6 sm:p-8">
+            <span className="text-xs font-semibold tracking-widest uppercase text-[var(--primary,#0F5C63)] block mb-1.5">
+              BUILT FOR PAKISTANI TRAVEL, UMRAH &amp; VISA AGENCIES
+            </span>
+            <h2
+              id="pakistan-workflows-heading"
+              className="text-xl sm:text-2xl font-bold text-[var(--ink,#0B1F2A)] tracking-tight"
+            >
+              What is TAMS Pro and how does it run your agency in PKR?
+            </h2>
+            <p className="mt-2.5 text-sm sm:text-base text-[var(--body,#4A5A63)] leading-relaxed">
+              <strong>TAMS Pro</strong> is cloud travel agency management software designed specifically for Pakistani agencies in Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, and Sialkot. Every ticket, Umrah, or visa booking simultaneously posts the client receivable and supplier payable in PKR, generates branded PDF invoices and vouchers, and keeps Cash and registered Pakistani bank balances accurate in real time.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Link
+              to="/umrah-cost-calculator"
+              className="tams-card tams-card-interactive rounded-2xl bg-[var(--card,#FFFFFF)] p-5 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <h3 className="text-base font-bold text-[var(--ink,#0B1F2A)]">
+                  Free Umrah Cost Calculator
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  Price Makkah &amp; Madinah hotels in SAR and convert to PKR across Sharing, Quint, Quad, Triple, and Double rooms.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[var(--primary,#0F5C63)] inline-flex items-center gap-1">
+                <span>Open free calculator</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+
+            <Link
+              to="/umrah-agency-software"
+              className="tams-card tams-card-interactive rounded-2xl bg-[var(--card,#FFFFFF)] p-5 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <h3 className="text-base font-bold text-[var(--ink,#0B1F2A)]">
+                  Umrah Agency Software
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  Manage Umrah groups, branded hotel vouchers, pilgrim installments (CRV), and Saudi vendor settlements (CPV).
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[var(--primary,#0F5C63)] inline-flex items-center gap-1">
+                <span>Explore Umrah workflow</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+
+            <Link
+              to="/airline-ticketing-software"
+              className="tams-card tams-card-interactive rounded-2xl bg-[var(--card,#FFFFFF)] p-5 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <h3 className="text-base font-bold text-[var(--ink,#0B1F2A)]">
+                  Airline Ticketing Software
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  Track PNRs, 13-digit ticket numbers, sectors, consolidator payables, refunds, voids, and PDF ticket invoices.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[var(--primary,#0F5C63)] inline-flex items-center gap-1">
+                <span>Explore ticketing desk</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+
+            <Link
+              to="/travel-agency-accounting-software"
+              className="tams-card tams-card-interactive rounded-2xl bg-[var(--card,#FFFFFF)] p-5 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <h3 className="text-base font-bold text-[var(--ink,#0B1F2A)]">
+                  PKR Accounting &amp; Ledgers
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  Automated double-entry ledgers for Clients, Vendors &amp; B2B Sub-Agents (Both), Day Book, aging &amp; P&amp;L.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[var(--primary,#0F5C63)] inline-flex items-center gap-1">
+                <span>Explore PKR ledgers</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* Section B3: TAMS Pro vs Excel & Paper Khata Comparison Table */}
+        <section className="w-full" aria-labelledby="home-comparison-heading">
+          <div className="tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-6 sm:p-8 overflow-x-auto">
+            <h2
+              id="home-comparison-heading"
+              className="text-xl sm:text-2xl font-bold text-[var(--ink,#0B1F2A)] tracking-tight mb-4"
+            >
+              TAMS Pro vs. Excel Spreadsheets vs. Paper Khata Registers
+            </h2>
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border,#E5E0D3)] text-[var(--ink,#0B1F2A)]">
+                  <th className="py-2.5 pr-4 font-bold">Workflow</th>
+                  <th className="py-2.5 px-4 font-bold">Paper Khata Register</th>
+                  <th className="py-2.5 px-4 font-bold">Excel Spreadsheets</th>
+                  <th className="py-2.5 pl-4 font-bold text-[var(--primary,#0F5C63)]">TAMS Pro (Cloud PKR)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border,#E5E0D3)] text-[var(--body,#4A5A63)]">
+                <tr>
+                  <td className="py-2.5 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Booking &amp; Ledger</td>
+                  <td className="py-2.5 px-4">3 manual books</td>
+                  <td className="py-2.5 px-4">Fragile formulas</td>
+                  <td className="py-2.5 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Single entry posts Client DR, Vendor CR &amp; Profit</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Umrah Costing</td>
+                  <td className="py-2.5 px-4">Pocket calculator</td>
+                  <td className="py-2.5 px-4">Separate SAR sheet</td>
+                  <td className="py-2.5 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Built-in SAR-to-PKR calculator (Sharing–Double)</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Invoices &amp; Vouchers</td>
+                  <td className="py-2.5 px-4">Carbon paper slips</td>
+                  <td className="py-2.5 px-4">Manual Word/PDF edits</td>
+                  <td className="py-2.5 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Instant branded PDF Invoices, CRV, CPV &amp; Vouchers</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Data Isolation</td>
+                  <td className="py-2.5 px-4">Physical desk risk</td>
+                  <td className="py-2.5 px-4">USB / PC loss risk</td>
+                  <td className="py-2.5 pl-4 font-medium text-[var(--ink,#0B1F2A)]">PostgreSQL RLS + Staff Permissions + Cloud Backup</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -323,6 +544,46 @@ function HomepageContent() {
             </div>
           </section>
         )}
+
+        {/* Section C2: Visible Frequently Asked Questions */}
+        <section className="w-full" aria-labelledby="home-faq-heading">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4">
+            <div>
+              <span className="text-xs font-semibold tracking-widest uppercase text-[var(--primary,#0F5C63)] block mb-1">
+                FREQUENTLY ASKED QUESTIONS
+              </span>
+              <h2
+                id="home-faq-heading"
+                className="text-xl sm:text-2xl font-bold text-[var(--ink,#0B1F2A)] tracking-tight"
+              >
+                Common questions from Pakistani travel agencies
+              </h2>
+            </div>
+            <Link
+              to="/faq"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--primary,#0F5C63)] hover:underline"
+            >
+              <span>View all FAQs</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {HOME_FAQS.map((faq) => (
+              <article
+                key={faq.question}
+                className="tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-5"
+              >
+                <h3 className="text-sm sm:text-base font-bold text-[var(--ink,#0B1F2A)]">
+                  {faq.question}
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  {faq.answer}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
 
         {/* Section D: Final CTA Clean Rounded-2xl Banner */}
         <section className="w-full">

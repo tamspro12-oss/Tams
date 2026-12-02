@@ -52,6 +52,28 @@ export const PublicFooter: React.FC<{ compact?: boolean }> = ({ compact = false 
             <span>© 2026 TAMS Pro</span>
           </div>
         </div>
+
+        {/* Pakistan Solution Pages */}
+        <nav
+          className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#CFE3E0]/90"
+          aria-label="Pakistan Solutions Navigation"
+        >
+          <span className="text-[var(--accent,#C9A24B)] font-semibold uppercase tracking-wider">
+            Pakistan Solutions:
+          </span>
+          <Link to="/umrah-cost-calculator" className="hover:text-[var(--accent,#C9A24B)]">
+            Free Umrah Cost Calculator
+          </Link>
+          <Link to="/umrah-agency-software" className="hover:text-[var(--accent,#C9A24B)]">
+            Umrah Agency Software
+          </Link>
+          <Link to="/airline-ticketing-software" className="hover:text-[var(--accent,#C9A24B)]">
+            Airline Ticketing Software
+          </Link>
+          <Link to="/travel-agency-accounting-software" className="hover:text-[var(--accent,#C9A24B)]">
+            PKR Accounting &amp; Khata Software
+          </Link>
+        </nav>
       </div>
     </footer>
   );

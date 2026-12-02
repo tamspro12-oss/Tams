@@ -56,8 +56,7 @@ const RouteLoadingFallback = () => (
 
 const PublicHomeRoute = () => {
   const { user, loading } = useAuth();
-  if (loading) return null;
-  if (user) {
+  if (!loading && user) {
     return <Navigate to={getLastAppRoute(user.id)} replace />;
   }
   return (
@@ -87,6 +86,10 @@ const PrivacyPolicy = lazyWithRetry(() => import("./pages/PrivacyPolicy"));
 const TermsOfService = lazyWithRetry(() => import("./pages/TermsOfService"));
 const RefundPolicyPage = lazyWithRetry(() => import("./pages/RefundPolicyPage"));
 const Install = lazyWithRetry(() => import("./pages/Install"));
+const PublicUmrahCalculatorPage = lazyWithRetry(() => import("./pages/PublicUmrahCalculatorPage"));
+const UmrahSoftwarePage = lazyWithRetry(() => import("./pages/UmrahSoftwarePage"));
+const TicketingSoftwarePage = lazyWithRetry(() => import("./pages/TicketingSoftwarePage"));
+const AccountingSoftwarePage = lazyWithRetry(() => import("./pages/AccountingSoftwarePage"));
 const SubscriptionExpired = lazyWithRetry(() => import("./pages/SubscriptionExpired"));
 const ResetPassword = lazyWithRetry(() => import("./pages/ResetPassword"));
 const AuthCallbackPage = lazyWithRetry(() => import("./pages/AuthCallbackPage"));
@@ -228,6 +231,10 @@ const App = () => {
                     <Route path="/" element={<PublicHomeRoute />} />
                     <Route path="/features" element={<RouteErrorBoundary routeName="Features"><FeaturesPage /></RouteErrorBoundary>} />
                     <Route path="/pricing" element={<RouteErrorBoundary routeName="Pricing"><PricingPage /></RouteErrorBoundary>} />
+                    <Route path="/umrah-cost-calculator" element={<RouteErrorBoundary routeName="Umrah Cost Calculator"><PublicUmrahCalculatorPage /></RouteErrorBoundary>} />
+                    <Route path="/umrah-agency-software" element={<RouteErrorBoundary routeName="Umrah Agency Software"><UmrahSoftwarePage /></RouteErrorBoundary>} />
+                    <Route path="/airline-ticketing-software" element={<RouteErrorBoundary routeName="Airline Ticketing Software"><TicketingSoftwarePage /></RouteErrorBoundary>} />
+                    <Route path="/travel-agency-accounting-software" element={<RouteErrorBoundary routeName="Travel Agency Accounting Software"><AccountingSoftwarePage /></RouteErrorBoundary>} />
                     <Route path="/blogs" element={<RouteErrorBoundary routeName="Blogs"><BlogsPage /></RouteErrorBoundary>} />
                     <Route path="/blogs/:slug" element={<RouteErrorBoundary routeName="Blog Post"><BlogDetailPage /></RouteErrorBoundary>} />
                     <Route path="/about" element={<RouteErrorBoundary routeName="About"><AboutPage /></RouteErrorBoundary>} />

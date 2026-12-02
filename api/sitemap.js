@@ -1,11 +1,17 @@
+import { ALL_BUILTIN_SERVER_POSTS } from "./_blog-data.js";
+
 const PRODUCTION_ORIGIN = "https://tamspro.online";
-const DEFAULT_LASTMOD = "2026-11-27";
+const DEFAULT_LASTMOD = "2026-12-02";
 
 const FALLBACK_SUPABASE_URL = "https://mwpbschzwjxeioyrzskv.supabase.co";
 const FALLBACK_SUPABASE_KEY = "sb_publishable_0sFy40NHfnRGnNz07iOF7g_lRqo6_hf";
 
 const STATIC_SITEMAP_ENTRIES = [
   { path: "/", changefreq: "weekly", priority: "1.0", lastmod: DEFAULT_LASTMOD },
+  { path: "/umrah-cost-calculator", changefreq: "weekly", priority: "0.9", lastmod: DEFAULT_LASTMOD },
+  { path: "/umrah-agency-software", changefreq: "weekly", priority: "0.9", lastmod: DEFAULT_LASTMOD },
+  { path: "/airline-ticketing-software", changefreq: "weekly", priority: "0.9", lastmod: DEFAULT_LASTMOD },
+  { path: "/travel-agency-accounting-software", changefreq: "weekly", priority: "0.9", lastmod: DEFAULT_LASTMOD },
   { path: "/features", changefreq: "monthly", priority: "0.8", lastmod: DEFAULT_LASTMOD },
   { path: "/pricing", changefreq: "monthly", priority: "0.8", lastmod: DEFAULT_LASTMOD },
   { path: "/blogs", changefreq: "daily", priority: "0.9", lastmod: DEFAULT_LASTMOD },
@@ -18,24 +24,10 @@ const STATIC_SITEMAP_ENTRIES = [
   { path: "/refund-policy", changefreq: "yearly", priority: "0.3", lastmod: DEFAULT_LASTMOD },
 ];
 
-export const BUILTIN_SITEMAP_BLOG_POSTS = [
-  { slug: "best-travel-agency-management-software-pakistan", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "umrah-agency-software-pakistan-bookings-vouchers-invoices-ledgers", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "airline-ticketing-software-pakistani-travel-agents", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "how-to-manage-client-and-vendor-ledgers-travel-agency", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "tams-pro-vs-spreadsheets-and-paper-registers", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "tams-pro-features-and-pricing-explained", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "best-travel-agency-software-pakistan-2026", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "manage-umrah-packages-digitally-pakistan", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "travel-agency-accounting-ledger-pakistan", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "create-travel-quotations-in-2-minutes", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "invoice-voucher-software-travel-agents", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "track-visa-applications-without-missing-deadlines", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "umrah-cost-calculator-price-packages-profitably", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "7-mistakes-pakistani-travel-agencies-bookings", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "excel-vs-travel-agency-software-pakistan", updated_at: "2026-11-27T12:00:00.000Z" },
-  { slug: "grow-travel-agency-pakistan-digital-tools", updated_at: "2026-11-27T12:00:00.000Z" },
-];
+export const BUILTIN_SITEMAP_BLOG_POSTS = ALL_BUILTIN_SERVER_POSTS.map((post) => ({
+  slug: post.slug,
+  updated_at: post.updated_at || post.published_at || `${DEFAULT_LASTMOD}T12:00:00.000Z`,
+}));
 
 function escapeXml(value) {
   return String(value || "")

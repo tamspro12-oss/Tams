@@ -528,6 +528,25 @@ function buildBlogPayload(
   return base;
 }
 
+function notifyIndexNowForSlug(slug: string, status: BlogStatus): void {
+  if (status !== "published" || !slug) return;
+  if (typeof window === "undefined" || window.location?.hostname !== "tamspro.online") {
+    return;
+  }
+  fetch("/api/indexnow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      urls: [
+        `https://tamspro.online/blogs/${encodeURIComponent(slug)}`,
+        "https://tamspro.online/blogs",
+      ],
+    }),
+  }).catch(() => {
+    // Non-critical SEO notification
+  });
+}
+
 export async function createBlogAdmin(input: BlogPostInput): Promise<{
   post: BlogPost | null;
   error: string | null;
@@ -559,7 +578,9 @@ export async function createBlogAdmin(input: BlogPostInput): Promise<{
       };
     }
 
-    return { post: normalizeBlogRow(data as Record<string, unknown>), error: null };
+    const post = normalizeBlogRow(data as Record<string, unknown>);
+    notifyIndexNowForSlug(post.slug, post.status);
+    return { post, error: null };
   } catch (err) {
     console.error("[TAMS Blogs Admin] createBlogAdmin exception:", err);
     return {
@@ -605,7 +626,9 @@ export async function updateBlogAdmin(
       };
     }
 
-    return { post: normalizeBlogRow(data as Record<string, unknown>), error: null };
+    const post = normalizeBlogRow(data as Record<string, unknown>);
+    notifyIndexNowForSlug(post.slug, post.status);
+    return { post, error: null };
   } catch (err) {
     console.error("[TAMS Blogs Admin] updateBlogAdmin exception:", err);
     return {
@@ -644,7 +667,9 @@ export async function toggleBlogStatusAdmin(
       };
     }
 
-    return { post: normalizeBlogRow(data as Record<string, unknown>), error: null };
+    const post = normalizeBlogRow(data as Record<string, unknown>);
+    notifyIndexNowForSlug(post.slug, post.status);
+    return { post, error: null };
   } catch (err) {
     console.error("[TAMS Blogs Admin] toggleBlogStatusAdmin exception:", err);
     return {
@@ -677,7 +702,9 @@ export async function toggleBlogFeaturedAdmin(
       };
     }
 
-    return { post: normalizeBlogRow(data as Record<string, unknown>), error: null };
+    const post = normalizeBlogRow(data as Record<string, unknown>);
+    notifyIndexNowForSlug(post.slug, post.status);
+    return { post, error: null };
   } catch (err) {
     console.error("[TAMS Blogs Admin] toggleBlogFeaturedAdmin exception:", err);
     return {

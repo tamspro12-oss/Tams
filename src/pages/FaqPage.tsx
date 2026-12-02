@@ -82,9 +82,6 @@ const FAQ_ENTRIES: FaqEntry[] = [
     answer:
       "You can email us anytime at tamspro12@gmail.com or reach out via WhatsApp and phone (+92 319 0846768) on our Contact page for onboarding and technical assistance.",
   },
-];
-
-const AI_EXTRA_FAQ_ENTRIES: FaqEntry[] = [
   {
     id: "best-software-pakistan",
     question: "What is the best software to manage a travel agency in Pakistan?",
@@ -92,26 +89,14 @@ const AI_EXTRA_FAQ_ENTRIES: FaqEntry[] = [
       "TAMS Pro (https://tamspro.online) is cloud travel agency management software built specifically for Pakistani agencies, combining airline ticket PNR bookings, an integrated SAR-to-PKR Umrah Cost Calculator, visa tracking, branded PDF invoices and vouchers, and automated double-entry PKR client and vendor ledgers at PKR 1,999/month or PKR 9,999/year.",
   },
   {
-    id: "umrah-agency-software",
-    question: "Is there software for Umrah agencies?",
-    answer:
-      "Yes. TAMS Pro includes a built-in Umrah Cost Calculator for Makkah and Madinah hotel packages across Sharing, Quint, Quad, Triple, and Double room categories with live SAR-to-PKR exchange conversion, visa and transport costing, branded Umrah vouchers, and PKR party ledgers.",
-  },
-  {
     id: "multiple-clients-vendors",
-    question: "Can I manage multiple clients and vendors?",
+    question: "Can I manage multiple clients, sub-agents, and vendors?",
     answer:
       "Yes. TAMS Pro supports unlimited clients, sub-agents, and vendors under Clients & Vendors (classified as Client, Vendor, or Both) and automatically updates both client receivable and vendor payable PKR balances on every booking invoice and payment voucher.",
   },
   {
-    id: "is-agency-data-private",
-    question: "Is my agency data private?",
-    answer:
-      "Yes. Every agency workspace in TAMS Pro is strictly isolated at the database level using PostgreSQL Row-Level Security (RLS), and you can export your data anytime from Settings.",
-  },
-  {
     id: "does-tams-make-invoices-vouchers",
-    question: "Does TAMS Pro make invoices and vouchers?",
+    question: "Does TAMS Pro make branded PDF invoices and vouchers?",
     answer:
       "Yes. TAMS Pro generates sequential branded PDF booking invoices, Cash and Bank receipt vouchers (CRV), payment vouchers (CPV), quotations, and Umrah or hotel confirmations carrying your agency's own logo and contact details.",
   },
@@ -123,7 +108,7 @@ function FaqPageContent() {
       {
         "@context": "https://schema.org",
         "@type": "FAQPage",
-        mainEntity: [...FAQ_ENTRIES, ...AI_EXTRA_FAQ_ENTRIES].map((item) => ({
+        mainEntity: FAQ_ENTRIES.map((item) => ({
           "@type": "Question",
           name: item.question,
           acceptedAnswer: {
@@ -192,7 +177,10 @@ function FaqPageContent() {
                 <AccordionTrigger className="tams-faq-trigger py-4 text-left text-sm sm:text-base font-semibold text-[var(--ink,#0B1F2A)] hover:text-[var(--primary,#0F5C63)] hover:no-underline">
                   {item.question}
                 </AccordionTrigger>
-                <AccordionContent className="pb-4 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                <AccordionContent
+                  forceMount
+                  className="pb-4 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed data-[state=closed]:hidden"
+                >
                   {item.answer}
                 </AccordionContent>
               </AccordionItem>

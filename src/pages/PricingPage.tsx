@@ -9,6 +9,29 @@ import { PublicErrorBoundary } from "@/components/public/PublicErrorBoundary";
 import { useSiteSettings } from "@/hooks/useSiteSettings";
 import { PRODUCTION_APP_ORIGIN } from "@/lib/authRedirect";
 
+const PRICING_FAQS = [
+  {
+    question: "How much does TAMS Pro cost in Pakistan?",
+    answer:
+      "TAMS Pro offers a 14-day free trial followed by either PKR 1,999/month on the Monthly Plan (standard rate, no discount) or PKR 9,999/year on the Yearly Plan (was PKR 19,999 — 50% OFF exclusively on the yearly plan).",
+  },
+  {
+    question: "Is the 50% OFF discount available on the monthly plan?",
+    answer:
+      "No. The Monthly Plan is billed at the standard PKR 1,999/month rate. The 50% OFF discount applies exclusively to the Yearly Plan at PKR 9,999/year.",
+  },
+  {
+    question: "Are there any per-booking or per-ticket commission fees?",
+    answer:
+      "Never. TAMS Pro charges a flat PKR subscription with zero per-ticket, per-visa, or per-Umrah-booking fees.",
+  },
+  {
+    question: "Can I cancel anytime and export my agency records?",
+    answer:
+      "Yes. There are no lock-in contracts. You can export your full agency data in JSON, Excel, or PDF format anytime from Settings → Storage & Backup.",
+  },
+];
+
 function PricingPageContent() {
   const { pricing } = useSiteSettings();
 
@@ -17,6 +40,7 @@ function PricingPageContent() {
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
+        "@id": `${PRODUCTION_APP_ORIGIN}/#software`,
         name: "TAMS Pro",
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web",
@@ -50,6 +74,18 @@ function PricingPageContent() {
             url: `${PRODUCTION_APP_ORIGIN}/pricing`,
           },
         ],
+      },
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        mainEntity: PRICING_FAQS.map((item) => ({
+          "@type": "Question",
+          name: item.question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.answer,
+          },
+        })),
       },
       {
         "@context": "https://schema.org",
@@ -186,6 +222,68 @@ function PricingPageContent() {
             );
           })}
         </div>
+
+        {/* Plan Comparison Table & Pricing FAQs */}
+        <section className="max-w-[920px] mx-auto w-full mt-10 space-y-6" aria-labelledby="pricing-compare-heading">
+          <div className="tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-5 sm:p-6 overflow-x-auto">
+            <h2
+              id="pricing-compare-heading"
+              className="text-lg sm:text-xl font-bold text-[var(--ink,#0B1F2A)] mb-3"
+            >
+              Compare TAMS Pro PKR Plans
+            </h2>
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border,#E5E0D3)] text-[var(--ink,#0B1F2A)]">
+                  <th className="py-2 pr-4 font-bold">Capability</th>
+                  <th className="py-2 px-4 font-bold">14-Day Free Trial</th>
+                  <th className="py-2 px-4 font-bold">Monthly (PKR 1,999/mo)</th>
+                  <th className="py-2 pl-4 font-bold text-[var(--primary,#0F5C63)]">Yearly (PKR 9,999/yr · 50% OFF)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border,#E5E0D3)] text-[var(--body,#4A5A63)]">
+                <tr>
+                  <td className="py-2 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Bookings, Visas &amp; Vouchers</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Unlimited</td>
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">SAR-to-PKR Umrah Calculator</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Included</td>
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Double-Entry PKR Ledgers</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Included + Advanced P&amp;L</td>
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4 font-semibold text-[var(--ink,#0B1F2A)]">Branded PDF &amp; Agency Gmail</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 px-4">Included</td>
+                  <td className="py-2 pl-4 font-medium text-[var(--ink,#0B1F2A)]">Custom Branding + Priority Support</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {PRICING_FAQS.map((faq) => (
+              <article
+                key={faq.question}
+                className="tams-card rounded-2xl bg-[var(--card,#FFFFFF)] p-5"
+              >
+                <h3 className="text-sm font-bold text-[var(--ink,#0B1F2A)]">{faq.question}</h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--body,#4A5A63)] leading-relaxed">
+                  {faq.answer}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
       </main>
 
       <PublicFooter compact />

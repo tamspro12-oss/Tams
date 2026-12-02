@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -143,8 +143,23 @@ function BlogPostCard({ post }: { post: BlogPost }) {
 }
 
 function BlogsPageContent() {
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q") || "";
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const hasSearchParam = Boolean(searchParams.get("q")?.trim());
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    const trimmed = value.trim();
+    if (trimmed) {
+      setSearchParams({ q: trimmed }, { replace: true });
+    } else if (searchParams.has("q")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("q");
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: BLOG_QUERY_KEYS.publicList,
@@ -249,6 +264,7 @@ function BlogsPageContent() {
         title="Blogs — TAMS Pro Travel Agency Management System"
         description="Read TAMS Pro guides, Umrah package costing formulas, PKR accounting tips, and operational playbooks for Pakistani ticketing, Umrah, and visa agencies."
         path="/blogs"
+        noindex={hasSearchParam}
         keywords={[
           "travel agency software Pakistan",
           "umrah package software",
@@ -284,7 +300,7 @@ function BlogsPageContent() {
             <Input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Find articles by title, topic, or tag..."
               aria-label="Filter blog articles"
               className="tams-public-search-input h-11 pl-10 pr-10 rounded-xl text-sm shadow-xs"
@@ -293,7 +309,7 @@ function BlogsPageContent() {
               <button
                 type="button"
                 data-compact-btn=""
-                onClick={() => setSearchQuery("")}
+                onClick={() => handleSearchChange("")}
                 aria-label="Clear search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--body,#4A5A63)] hover:text-[var(--ink,#0B1F2A)] hover:bg-[var(--tint,#E4F2EF)] hover:transition-colors hover:duration-200"
               >
@@ -374,7 +390,7 @@ function BlogsPageContent() {
                 <Button
                   type="button"
                   onClick={() => {
-                    setSearchQuery("");
+                    handleSearchChange("");
                     setSelectedCategory("All");
                   }}
                   className="tams-btn-primary h-10 px-5 rounded-xl text-sm font-semibold"

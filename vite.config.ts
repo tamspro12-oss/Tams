@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import fs from "fs";
 import { buildSitemapXml, fetchPublishedPostsForSitemap } from "./api/sitemap.js";
+import { prerenderPublicRoutes } from "./scripts/prerender-seo.mjs";
 
 function readPackageVersion(): string {
   try {
@@ -52,11 +53,10 @@ function tamsVersionManifestPlugin(appVersion: string, buildId: string): Plugin 
       if (fs.existsSync(outDir)) {
         fs.writeFileSync(path.join(outDir, "version.json"), payload, "utf-8");
         try {
-          const posts = await fetchPublishedPostsForSitemap();
-          const sitemapXml = buildSitemapXml(posts);
-          fs.writeFileSync(path.join(outDir, "sitemap.xml"), sitemapXml, "utf-8");
-        } catch {
-          fs.writeFileSync(path.join(outDir, "sitemap.xml"), buildSitemapXml([]), "utf-8");
+          const count = prerenderPublicRoutes(outDir);
+          console.log(`[TAMS Vite] Pre-rendered ${count} public SEO routes into dist/`);
+        } catch (err) {
+          console.error("[TAMS Vite] Public route prerender error:", err);
         }
       }
     },

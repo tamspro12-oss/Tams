@@ -22,7 +22,7 @@ export const BUILTIN_ANSWER_FIRST_BLOG_POSTS: BlogPost[] = [
     author: "TAMS Pro Team",
     status: "published",
     is_featured: true,
-    seo_title: "Best Travel Agency Management Software in Pakistan — TAMS Pro",
+    seo_title: "Complete Guide to Travel Agency Management Software in Pakistan — TAMS Pro",
     seo_description:
       "What to look for in travel agency management software in Pakistan and how TAMS Pro covers bookings, Umrah costing, PDF invoices, vouchers, and PKR ledgers.",
     focus_keyword: "travel agency management software Pakistan",
@@ -148,7 +148,7 @@ export const BUILTIN_ANSWER_FIRST_BLOG_POSTS: BlogPost[] = [
     author: "TAMS Pro Team",
     status: "published",
     is_featured: true,
-    seo_title: "Umrah Agency Software in Pakistan: Vouchers & Ledgers — TAMS Pro",
+    seo_title: "Umrah Vouchers, Invoices & PKR Ledgers Workflow — TAMS Pro",
     seo_description:
       "Manage Umrah packages in Pakistan with TAMS Pro: built-in SAR-to-PKR Umrah Cost Calculator, Makkah/Madinah hotel vouchers, PDF invoices, and PKR ledgers.",
     focus_keyword: "Umrah agency software",
