@@ -39,7 +39,7 @@ export default function LoginPage() {
   const statusNotice =
     (location.state as { message?: string } | null)?.message ||
     (searchParams.get("verified") === "true"
-      ? "Email confirmed! Please sign in to your account."
+      ? "Email verified! Please sign in to your account."
       : searchParams.get("reason") === "password-changed"
         ? "Password changed. Please login again."
         : searchParams.get("reason") === "session-invalidated"
@@ -75,6 +75,17 @@ export default function LoginPage() {
       emailInputRef.current?.focus();
     }
   }, []);
+
+  // Prefill email if redirected from verification / signup
+  useEffect(() => {
+    const prefill =
+      (location.state as { verifiedEmail?: string } | null)?.verifiedEmail ||
+      searchParams.get("email") ||
+      "";
+    if (prefill && emailInputRef.current && !emailInputRef.current.value) {
+      emailInputRef.current.value = prefill;
+    }
+  }, [location.state, searchParams]);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

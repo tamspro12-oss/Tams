@@ -244,10 +244,10 @@ test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives m
   );
 });
 
-test("authRedirect & authFlowState enforce allowlisted production origins (never localhost or unallowlisted domains), cross-device PKCE message, and 60s cooldown", () => {
+test("authRedirect & authFlowState enforce canonical production origin (never localhost, www, vercel.app, or unallowlisted domains), cross-device PKCE message, and 60s cooldown", () => {
   assert.equal(resolveAuthOrigin("https://tamspro.online"), "https://tamspro.online");
-  assert.equal(resolveAuthOrigin("https://www.tamspro.online"), "https://www.tamspro.online");
-  assert.equal(resolveAuthOrigin("https://tamspro.vercel.app"), "https://tamspro.vercel.app");
+  assert.equal(resolveAuthOrigin("https://www.tamspro.online"), "https://tamspro.online");
+  assert.equal(resolveAuthOrigin("https://tamspro.vercel.app"), "https://tamspro.online");
   assert.equal(resolveAuthOrigin("http://localhost:5173"), "https://tamspro.online");
   assert.equal(resolveAuthOrigin("https://old-vercel.example"), "https://tamspro.online");
   assert.equal(resolveAuthOrigin("https://old-retired.example"), "https://tamspro.online");
@@ -258,7 +258,7 @@ test("authRedirect & authFlowState enforce allowlisted production origins (never
   );
   assert.equal(
     getAuthCallbackUrl(undefined, "https://tamspro.vercel.app"),
-    "https://tamspro.vercel.app/auth/callback"
+    "https://tamspro.online/auth/callback"
   );
   assert.equal(
     getAuthCallbackUrl(undefined, "http://localhost:5173"),
@@ -277,13 +277,23 @@ test("authRedirect & authFlowState enforce allowlisted production origins (never
     errorMessage: "invalid request: both auth code and code verifier should be non-empty",
   });
   assert.equal(pkceOutcome.kind, "cross_device_confirmed");
-  assert.equal(pkceOutcome.title, "Email confirmed! Please log in.");
+  assert.equal(pkceOutcome.title, "Email Verified!");
+
+  const alreadyVerifiedOutcome = classifyAuthCallbackFailure({
+    errorDescription: "Email already confirmed",
+  });
+  assert.equal(alreadyVerifiedOutcome.kind, "already_verified");
 
   const expiredOutcome = classifyAuthCallbackFailure({
     errorCode: "otp_expired",
     errorDescription: "Email link is invalid or has expired",
   });
   assert.equal(expiredOutcome.kind, "expired_or_used");
+
+  const missingOutcome = classifyAuthCallbackFailure({
+    errorMessage: "No verification code or token found in URL.",
+  });
+  assert.equal(missingOutcome.kind, "missing_link");
 
   assert.equal(getResendCooldownRemaining(null, 10_000), 0);
   assert.equal(getResendCooldownRemaining(10_000, 25_500), 45);

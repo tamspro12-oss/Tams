@@ -2,9 +2,15 @@
   "name": "TAMS Pro",
   "short_name": "TAMS Pro",
   "description": "Cloud travel agency management software for Pakistani ticketing, Umrah and visa agencies. Bookings, Umrah calculator, invoices, vouchers and ledgers.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "handle_links": "preferred",
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
   "background_color": "#ffffff",
   "theme_color": "#0F5C63",
   "lang": "en-PK",

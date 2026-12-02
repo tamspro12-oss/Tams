@@ -10,6 +10,7 @@ import { Eye, EyeOff, Mail, Loader2, ArrowRight, ArrowLeft } from "lucide-react"
 import { z } from "zod";
 import { getAuthCallbackUrl } from "@/lib/authRedirect";
 import { getResendCooldownRemaining, RESEND_COOLDOWN_SECONDS } from "@/lib/authFlowState";
+import { subscribeToEmailVerification } from "@/lib/emailVerificationSync";
 import { logAndFriendlyMessage } from "@/lib/friendlyError";
 
 const signupSchema = z.object({
@@ -50,6 +51,7 @@ export default function SignupPage() {
 
   // Awaiting email verification state
   const [awaitingVerificationEmail, setAwaitingVerificationEmail] = useState<string | null>(null);
+  const [verificationStartedAt, setVerificationStartedAt] = useState<number | null>(null);
   const [resending, setResending] = useState(false);
   const [lastResendAt, setLastResendAt] = useState<number | null>(null);
   const [cooldownLeft, setCooldownLeft] = useState(0);
@@ -69,6 +71,28 @@ export default function SignupPage() {
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
   }, [lastResendAt]);
+
+  useEffect(() => {
+    if (!awaitingVerificationEmail) return;
+    const startedAt = verificationStartedAt || Date.now();
+    return subscribeToEmailVerification({
+      pendingEmail: awaitingVerificationEmail,
+      startedAtMs: startedAt,
+      onVerified: () => {
+        toast({
+          title: "Email verified!",
+          description: "Your email is confirmed. Taking you to Login...",
+        });
+        navigate("/login?verified=true", {
+          replace: true,
+          state: {
+            message: "Email verified! Please sign in to your account.",
+            verifiedEmail: awaitingVerificationEmail,
+          },
+        });
+      },
+    });
+  }, [awaitingVerificationEmail, verificationStartedAt, navigate, toast]);
 
   // Autofocus first field on desktop only (avoids popping keyboard on mobile)
   useEffect(() => {
@@ -171,8 +195,10 @@ export default function SignupPage() {
       // 2. If email confirmation is required, show "Check your email" screen
       const activeSession = signUpData?.session;
       if (!activeSession) {
+        const now = Date.now();
         setAwaitingVerificationEmail(email);
-        setLastResendAt(Date.now());
+        setVerificationStartedAt(now);
+        setLastResendAt(now);
         setCooldownLeft(RESEND_COOLDOWN_SECONDS);
         setLoading(false);
         return;
@@ -296,11 +322,14 @@ export default function SignupPage() {
               Check Your Email
             </h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              We've sent a confirmation link to{" "}
+              We've sent a verification link to{" "}
               <strong className="text-foreground">{awaitingVerificationEmail}</strong>.
-              Click the link in your email to activate your account and start your 14-day free trial.
+              Open the email and tap <strong>Verify Email</strong> to confirm your account.
             </p>
             <p className="text-[11px] text-muted-foreground">
+              Waiting for verification — this page will move to Login automatically once you verify.
+            </p>
+            <p className="text-[11px] text-muted-foreground/80">
               Be sure to check your spam or promotions folder if you don't see it within a minute or two.
             </p>
           </div>
@@ -315,7 +344,9 @@ export default function SignupPage() {
             >
               {resending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
               <span>
-                {cooldownLeft > 0 ? `Resend in ${cooldownLeft}s` : "Resend Email"}
+                {cooldownLeft > 0
+                  ? `Resend verification email (${cooldownLeft}s)`
+                  : "Resend verification email"}
               </span>
             </Button>
 
@@ -324,6 +355,7 @@ export default function SignupPage() {
               variant="ghost"
               onClick={() => {
                 setAwaitingVerificationEmail(null);
+                setVerificationStartedAt(null);
                 setLastResendAt(null);
                 setCooldownLeft(0);
               }}
@@ -339,7 +371,7 @@ export default function SignupPage() {
               to="/login"
               className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
             >
-              <span>Return to Login</span>
+              <span>Go to Login</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

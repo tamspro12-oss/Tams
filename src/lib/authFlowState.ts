@@ -12,7 +12,17 @@ export type AuthCallbackOutcome =
       message: string;
     }
   | {
+      kind: "already_verified";
+      title: string;
+      message: string;
+    }
+  | {
       kind: "expired_or_used";
+      title: string;
+      message: string;
+    }
+  | {
+      kind: "missing_link";
       title: string;
       message: string;
     }
@@ -21,6 +31,52 @@ export type AuthCallbackOutcome =
       title: string;
       message: string;
     };
+
+export type VerificationPlatform =
+  | "mobile_browser"
+  | "pwa_standalone"
+  | "desktop_browser";
+
+/**
+ * Detects whether the verification landing page is running inside an installed PWA,
+ * a mobile browser, or a desktop browser.
+ */
+export function detectVerificationPlatform(input?: {
+  userAgent?: string;
+  isStandalone?: boolean;
+  maxTouchPoints?: number;
+}): VerificationPlatform {
+  const isStandalone =
+    input?.isStandalone ??
+    (typeof window !== "undefined" &&
+      Boolean(
+        window.matchMedia?.("(display-mode: standalone)")?.matches ||
+          (window.navigator as { standalone?: boolean } | undefined)?.standalone
+      ));
+
+  if (isStandalone) {
+    return "pwa_standalone";
+  }
+
+  const ua = (
+    input?.userAgent ??
+    (typeof navigator !== "undefined" ? navigator.userAgent : "")
+  ).toLowerCase();
+
+  const touchPoints =
+    input?.maxTouchPoints ??
+    (typeof navigator !== "undefined" ? navigator.maxTouchPoints || 0 : 0);
+
+  const isMobileUa =
+    /android|iphone|ipad|ipod|mobile|iemobile|opera mini/i.test(ua) ||
+    (ua.includes("macintosh") && touchPoints > 1);
+
+  if (isMobileUa) {
+    return "mobile_browser";
+  }
+
+  return "desktop_browser";
+}
 
 /**
  * Returns remaining whole cooldown seconds before another verification email can be sent.
@@ -39,7 +95,9 @@ export function getResendCooldownRemaining(
 /**
  * Classifies an Auth callback error into clear user-facing guidance:
  * - Cross-device / different browser confirmation where PKCE code_verifier is missing
+ * - Already verified email
  * - Expired or already-used confirmation link
+ * - Missing verification link parameters
  * - Other transient or unexpected failures
  */
 export function classifyAuthCallbackFailure(input: {
@@ -60,9 +118,25 @@ export function classifyAuthCallbackFailure(input: {
   ) {
     return {
       kind: "cross_device_confirmed",
-      title: "Email confirmed! Please log in.",
+      title: "Email Verified!",
       message:
-        "You opened this confirmation link in a different browser or device. Your email verification has been processed—please sign in with your email and password.",
+        "Your email verification has been processed. You can now log in with your email and password.",
+    };
+  }
+
+  // Already verified / confirmed
+  if (
+    combined.includes("already confirmed") ||
+    combined.includes("already verified") ||
+    combined.includes("email_already_confirmed") ||
+    combined.includes("already been confirmed") ||
+    combined.includes("user already confirmed")
+  ) {
+    return {
+      kind: "already_verified",
+      title: "Email Already Verified",
+      message:
+        "Your email address is already verified. You can go straight to Login and sign in with your email and password.",
     };
   }
 
@@ -73,20 +147,31 @@ export function classifyAuthCallbackFailure(input: {
     combined.includes("invalid") ||
     combined.includes("access_denied") ||
     combined.includes("already been used") ||
-    combined.includes("token has expired")
+    combined.includes("token has expired") ||
+    combined.includes("email link is invalid")
   ) {
     return {
       kind: "expired_or_used",
-      title: "Confirmation link expired or already used",
+      title: "Verification Link Expired",
       message:
-        "This link has expired or was already used. If you already clicked it, try signing in—otherwise request a fresh confirmation email below.",
+        "This verification link has expired or was already used. If you already verified your email, try logging in. Otherwise, enter your email below to get a fresh verification link.",
+    };
+  }
+
+  // Missing verification link parameters
+  if (combined.includes("no verification code or token")) {
+    return {
+      kind: "missing_link",
+      title: "No Verification Link Found",
+      message:
+        "This page is used to finish verifying your email from the link we sent you. If your email is already verified, you can go to Login below.",
     };
   }
 
   return {
     kind: "error",
-    title: "Could not finish verification",
+    title: "Could Not Verify Email",
     message:
-      "We could not complete email verification automatically. Please request a fresh confirmation email or try signing in.",
+      "We could not complete email verification automatically. Please request a fresh verification email below or try logging in.",
   };
 }

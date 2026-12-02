@@ -2,6 +2,14 @@
 
 Paste these templates into **Supabase Dashboard → Authentication → Email Templates** so every confirmation and password-reset email shows **TAMS Pro** branding and lands cleanly on `https://tamspro.online`.
 
+## 0. URL Configuration (Authentication → URL Configuration)
+
+- **Site URL:** `https://tamspro.online`
+- **Redirect URLs:**
+  - `https://tamspro.online/**`
+  - `https://tamspro.online/auth/callback`
+  - `https://tamspro.online/reset-password`
+
 ---
 
 ## 1. Confirm signup
@@ -32,7 +40,7 @@ Paste these templates into **Supabase Dashboard → Authentication → Email Tem
             <p style="margin:24px 0;">
               <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup"
                  style="display:inline-block;background:#0F5E63;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:10px;">
-                Confirm TAMS Pro Account
+                Verify Email
               </a>
             </p>
             <p style="margin:0 0 8px 0;font-size:12px;line-height:1.6;color:#64748b;">

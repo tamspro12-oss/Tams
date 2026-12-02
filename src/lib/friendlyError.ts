@@ -33,6 +33,26 @@ const KNOWN_FRIENDLY_RPC_PATTERNS: Array<{ test: RegExp; message: string }> = [
     message: "This confirmation link has expired or was already used.",
   },
   {
+    test: /for security purposes, you can only request this after/i,
+    message: "Please wait a minute before requesting another email.",
+  },
+  {
+    test: /email_address_invalid|invalid email|unable to validate email address/i,
+    message: "Please enter a valid email address.",
+  },
+  {
+    test: /weak_password|password should be at least/i,
+    message: "Please choose a stronger password with at least 8 characters.",
+  },
+  {
+    test: /signup_disabled|signups not allowed/i,
+    message: "Account registration is temporarily unavailable. Please contact support.",
+  },
+  {
+    test: /otp_disabled|invalid_grant|code_verifier|code verifier|both auth code and code verifier/i,
+    message: "This verification link could not be completed automatically. Please try logging in or request a fresh link.",
+  },
+  {
     test: /jwt expired|invalid jwt|refresh_token_not_found|session.*expired|not authenticated/i,
     message: "Your session has expired. Please sign in again.",
   },
@@ -415,7 +435,7 @@ export function parseFriendlyError(
   }
 
   const looksTechnicalOrUnsafe =
-    /sql|postgres|pg_|constraint|relation|column|schema|syntax error|pgrst|violates|row-level|function public\.|trigger|supabase|gotrue|edge function|at\s+https?:\/\/|\n\s+at\s+/i.test(
+    /sql|postgres|pg_|constraint|relation|column|schema|syntax error|pgrst|violates|row-level|function public\.|trigger|supabase|gotrue|edge function|otp_|authapierror|code_verifier|token_hash|pkce|redirect_to|unexpected_failure|status code|\b50[0-4]\b|at\s+https?:\/\/|\n\s+at\s+/i.test(
       message
     );
 
