@@ -37,6 +37,10 @@ test("index.html is clean of placeholders, legacy scripts, and has connected @id
   assert.match(indexHtml, /https:\/\/tamspro\.online\/#organization/);
   assert.match(indexHtml, /https:\/\/tamspro\.online\/#website/);
   assert.match(indexHtml, /https:\/\/tamspro\.online\/#software/);
+  assert.match(indexHtml, /\.tams-seo-sr-only\s*\{/);
+  assert.doesNotMatch(indexHtml, /\.tams-seo-sr-only\s*\{[^}]*display:\s*none/i);
+  assert.match(indexHtml, /\.tams-initial-loader\s*\{/);
+  assert.match(indexHtml, /\.tams-initial-spinner\s*\{/);
 });
 
 test("conflicting static manifest.json and sitemap.xml are removed", () => {
@@ -152,7 +156,10 @@ test("pre-rendered dist/ HTML exists for all 15 public routes after build withou
       html,
       new RegExp(`<link rel="canonical" href="${expectedCanonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" />`)
     );
-    assert.match(html, /<!--TAMS_SSR_ROOT_START-->[\s\S]*<h1>[\s\S]*<!--TAMS_SSR_ROOT_END-->/);
+    assert.match(
+      html,
+      /<!--TAMS_SSR_ROOT_START--><div class="tams-initial-loader"[\s\S]*<div class="tams-initial-spinner"[\s\S]*<div class="tams-seo-sr-only"><main>[\s\S]*<h1>[\s\S]*<!--TAMS_SSR_ROOT_END-->/
+    );
     assert.doesNotMatch(html, /<noscript>/);
 
     const titleMatch = html.match(/<title>([^<]+)<\/title>/);

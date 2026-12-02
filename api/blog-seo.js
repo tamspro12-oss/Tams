@@ -100,7 +100,8 @@ function collectKeywords(post) {
 }
 
 function injectRootHtml(html, innerHtml) {
-  const markedRoot = `<!--TAMS_SSR_ROOT_START-->${innerHtml}<!--TAMS_SSR_ROOT_END-->`;
+  const loaderHtml = `<div class="tams-initial-loader" role="status" aria-label="Loading TAMS Pro"><div class="tams-initial-spinner" aria-hidden="true"></div></div>`;
+  const markedRoot = `<!--TAMS_SSR_ROOT_START-->${loaderHtml}<div class="tams-seo-sr-only">${innerHtml}</div><!--TAMS_SSR_ROOT_END-->`;
   const cleaned = String(html).replace(/<noscript>[\s\S]*?<\/noscript>\s*/gi, "");
 
   if (/<!--TAMS_SSR_ROOT_START-->[\s\S]*?<!--TAMS_SSR_ROOT_END-->/.test(cleaned)) {

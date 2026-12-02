@@ -215,7 +215,8 @@ test("index.html and blog SSR SEO injector preserve Google verification and emit
   assert.match(injected, /"@type":"BreadcrumbList"/);
   assert.match(injected, /"@type":"FAQPage"/);
   assert.doesNotMatch(injected, /"@type":"SoftwareApplication"/);
-  assert.match(injected, /<div id="root"><!--TAMS_SSR_ROOT_START--><main><nav aria-label="Breadcrumb">.*<article><h1>/);
+  assert.match(injected, /class="tams-initial-loader"/);
+  assert.match(injected, /<div class="tams-seo-sr-only"><main><nav aria-label="Breadcrumb">.*<article><h1>/);
   assert.doesNotMatch(injected, /<noscript>/);
   assert.doesNotMatch(injected, /<script>alert\(1\)<\/script>/);
   assert.match(

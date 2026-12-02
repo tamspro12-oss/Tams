@@ -460,11 +460,19 @@ export function prerenderPublicRoutes(distDir) {
     // Remove homepage <noscript> fallback since semantic HTML is rendered directly inside #root
     html = html.replace(/<noscript>[\s\S]*?<\/noscript>\s*/gi, "");
 
-    const markedRoot = `<!--TAMS_SSR_ROOT_START-->${route.bodyHtml}<!--TAMS_SSR_ROOT_END-->`;
-    html = html.replace(
-      /<div\s+id=["']root["']\s*>[\s\S]*?<\/div>/i,
-      `<div id="root">${markedRoot}</div>`
-    );
+    const loaderHtml = `<div class="tams-initial-loader" role="status" aria-label="Loading TAMS Pro"><div class="tams-initial-spinner" aria-hidden="true"></div></div>`;
+    const markedRoot = `<!--TAMS_SSR_ROOT_START-->${loaderHtml}<div class="tams-seo-sr-only">${route.bodyHtml}</div><!--TAMS_SSR_ROOT_END-->`;
+    if (/<!--TAMS_SSR_ROOT_START-->[\s\S]*?<!--TAMS_SSR_ROOT_END-->/.test(html)) {
+      html = html.replace(
+        /<!--TAMS_SSR_ROOT_START-->[\s\S]*?<!--TAMS_SSR_ROOT_END-->/,
+        markedRoot
+      );
+    } else {
+      html = html.replace(
+        /<div\s+id=["']root["']\s*>[\s\S]*?<\/div>/i,
+        `<div id="root">${markedRoot}</div>`
+      );
+    }
 
     if (route.path === "/") {
       fs.writeFileSync(indexPath, html, "utf-8");
