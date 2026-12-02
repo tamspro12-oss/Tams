@@ -8,6 +8,10 @@ import { format, isToday, isTomorrow, parseISO } from "date-fns";
 import type { Reminder, ReminderSettings, DynamicTravelAlert } from "@/types/reminder";
 import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { rpcWithPreSqlFallback } from "@/lib/atomicSave";
+import {
+  DEFAULT_DAYS_BEFORE_DEPARTURE,
+  DEFAULT_DAYS_BEFORE_DUE_DATE,
+} from "@/lib/alertPreferences";
 
 export function useReminders() {
   const queryClient = useQueryClient();
@@ -54,6 +58,8 @@ export function useReminders() {
           flight_alerts_enabled: true,
           umrah_alerts_enabled: true,
           daily_expense_reminder_enabled: true,
+          days_before_departure: DEFAULT_DAYS_BEFORE_DEPARTURE,
+          days_before_due_date: DEFAULT_DAYS_BEFORE_DUE_DATE,
         } as ReminderSettings;
       }
       return (data as unknown) as ReminderSettings;
@@ -251,11 +257,14 @@ export function useReminders() {
 
       const { data, error } = await supabase
         .from("reminder_settings" as any)
-        .upsert({
-          agency_id: agencyId,
-          ...patch,
-          updated_at: new Date().toISOString(),
-        })
+        .upsert(
+          {
+            agency_id: agencyId,
+            ...patch,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "agency_id" }
+        )
         .select()
         .single();
 

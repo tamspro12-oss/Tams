@@ -24,6 +24,9 @@ export interface ReminderSettings {
   flight_alerts_enabled: boolean;
   umrah_alerts_enabled: boolean;
   daily_expense_reminder_enabled: boolean;
+  days_before_departure?: number;
+  days_before_due_date?: number;
+  alert_preferences?: Record<string, unknown> | null;
 }
 
 export interface DynamicTravelAlert {

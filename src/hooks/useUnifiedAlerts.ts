@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
 import { useParties } from "@/hooks/useParties";
@@ -18,6 +18,21 @@ import {
   fetchAgencyExpenses,
   fetchAgencyRefunds,
 } from "@/lib/agencyQueries";
+import {
+  ALERT_PREFERENCES_STORAGE_KEY,
+  LEGACY_ALERT_PREFERENCES_STORAGE_KEY,
+  DEFAULT_PREFERENCES,
+  clampDaysBeforeDeparture,
+  clampDaysBeforeDueDate,
+  normalizeAlertPreferences,
+  migrateLegacyLocalPreferences,
+  mergeReminderSettingsToPreferences,
+  buildReminderSettingsUpsertPayload,
+  type AlertPreferences,
+  type ReminderSettingsPreferencesRow,
+} from "@/lib/alertPreferences";
+
+export { DEFAULT_PREFERENCES, type AlertPreferences };
 
 export interface PortalAlertItem {
   id: string;
@@ -52,51 +67,6 @@ export interface PortalAlertItem {
   };
 }
 
-export interface AlertPreferences {
-  pendingClientPayment: boolean;
-  invoiceOverdue: boolean;
-  paymentDueSoon: boolean;
-  vendorPayableDue: boolean;
-  upcomingDeparture: boolean;
-  returnDateApproaching: boolean;
-  pendingRefund: boolean;
-  recurringExpenseDue: boolean;
-  queryQuoteFollowUp: boolean;
-  endOfDayReminder: boolean;
-  lowBalanceAlert: boolean;
-  daysBeforeDeparture: number;
-  daysBeforeDueDate: number;
-  endOfDayTime: string;
-  quietHoursStart: string;
-  quietHoursEnd: string;
-  lowBalanceThreshold: number;
-  soundEnabled: boolean;
-  pushEnabled: boolean;
-}
-
-export const DEFAULT_PREFERENCES: AlertPreferences = {
-  pendingClientPayment: true,
-  invoiceOverdue: true,
-  paymentDueSoon: true,
-  vendorPayableDue: true,
-  upcomingDeparture: true,
-  returnDateApproaching: true,
-  pendingRefund: true,
-  recurringExpenseDue: true,
-  queryQuoteFollowUp: true,
-  endOfDayReminder: true,
-  lowBalanceAlert: true,
-  daysBeforeDeparture: 7,
-  daysBeforeDueDate: 3,
-  endOfDayTime: "19:00",
-  quietHoursStart: "22:00",
-  quietHoursEnd: "08:00",
-  lowBalanceThreshold: 0,
-  soundEnabled: true,
-  pushEnabled: false,
-};
-
-const STORAGE_PREFS_KEY = "tams_alert_preferences_v2";
 const STORAGE_DONE_KEY = "tams_alert_done_ids";
 const STORAGE_READ_KEY = "tams_alert_read_ids";
 const STORAGE_SNOOZE_KEY = "tams_alert_snooze_map";
@@ -111,6 +81,7 @@ export interface UseUnifiedAlertsOptions {
 }
 
 export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
+  const queryClient = useQueryClient();
   const { data: agencyId } = useCurrentAgencyId();
   const [delayedReady, setDelayedReady] = useState<boolean>(() => Boolean(options?.immediate));
 
@@ -132,25 +103,61 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
   const { parties = [] } = useParties({ enabled: alertsEnabled });
   const { cashAccount } = useAccounts({ enabled: alertsEnabled });
 
-  // 1. UI Preferences State (strictly scoped by agencyId)
-  const [preferences, setPreferences] = useState<AlertPreferences>(DEFAULT_PREFERENCES);
+  // 1. UI Preferences State (strictly scoped by agencyId, synced with Supabase reminder_settings)
+  const [localPrefs, setLocalPrefs] = useState<Partial<AlertPreferences> | null>(null);
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [snoozeMap, setSnoozeMap] = useState<Record<string, string>>(() => ({}));
 
+  const { data: dbReminderSettings } = useQuery<ReminderSettingsPreferencesRow | null>({
+    queryKey: ["reminder_settings", agencyId],
+    queryFn: async () => {
+      if (!agencyId) return null;
+      const { data, error } = await supabase
+        .from("reminder_settings" as any)
+        .select("*")
+        .eq("agency_id", agencyId)
+        .maybeSingle();
+
+      if (error) {
+        console.warn("Could not fetch reminder_settings:", error);
+        return null;
+      }
+      return (data as unknown as ReminderSettingsPreferencesRow | null) ?? null;
+    },
+    enabled: !!agencyId,
+    staleTime: 60 * 1000,
+  });
+
   useEffect(() => {
     if (!agencyId) {
-      setPreferences(DEFAULT_PREFERENCES);
+      setLocalPrefs(null);
       setDoneIds(new Set());
       setReadIds(new Set());
       setSnoozeMap({});
       return;
     }
     try {
-      const savedPrefs = localStorage.getItem(scopedAlertKey(STORAGE_PREFS_KEY, agencyId));
-      setPreferences(savedPrefs ? { ...DEFAULT_PREFERENCES, ...JSON.parse(savedPrefs) } : DEFAULT_PREFERENCES);
+      const savedPrefs = localStorage.getItem(scopedAlertKey(ALERT_PREFERENCES_STORAGE_KEY, agencyId));
+      if (savedPrefs) {
+        setLocalPrefs(JSON.parse(savedPrefs));
+      } else {
+        const legacyPrefs = localStorage.getItem(scopedAlertKey(LEGACY_ALERT_PREFERENCES_STORAGE_KEY, agencyId));
+        if (legacyPrefs) {
+          const migrated = migrateLegacyLocalPreferences(JSON.parse(legacyPrefs));
+          setLocalPrefs(migrated);
+          if (migrated) {
+            localStorage.setItem(
+              scopedAlertKey(ALERT_PREFERENCES_STORAGE_KEY, agencyId),
+              JSON.stringify(migrated)
+            );
+          }
+        } else {
+          setLocalPrefs(null);
+        }
+      }
     } catch {
-      setPreferences(DEFAULT_PREFERENCES);
+      setLocalPrefs(null);
     }
     try {
       const savedDone = localStorage.getItem(scopedAlertKey(STORAGE_DONE_KEY, agencyId));
@@ -172,20 +179,45 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
     }
   }, [agencyId]);
 
-  const savePreferences = useCallback((newPrefs: Partial<AlertPreferences>) => {
-    setPreferences((prev) => {
-      const updated = { ...prev, ...newPrefs };
+  const preferences = useMemo<AlertPreferences>(
+    () => mergeReminderSettingsToPreferences(dbReminderSettings, localPrefs),
+    [dbReminderSettings, localPrefs]
+  );
+
+  const savePreferences = useCallback(
+    (newPrefs: Partial<AlertPreferences>) => {
+      const updated = normalizeAlertPreferences({ ...preferences, ...newPrefs });
+      setLocalPrefs(updated);
+
       if (agencyId) {
         try {
-          localStorage.setItem(scopedAlertKey(STORAGE_PREFS_KEY, agencyId), JSON.stringify(updated));
+          localStorage.setItem(
+            scopedAlertKey(ALERT_PREFERENCES_STORAGE_KEY, agencyId),
+            JSON.stringify(updated)
+          );
         } catch (e) {
           console.warn("Could not save preferences to localStorage:", e);
         }
+
+        const payload = buildReminderSettingsUpsertPayload(agencyId, updated);
+        queryClient.setQueryData(["reminder_settings", agencyId], (prev: any) => ({
+          ...(prev || {}),
+          ...payload,
+        }));
+
+        void (async () => {
+          const { error } = await supabase
+            .from("reminder_settings" as any)
+            .upsert(payload, { onConflict: "agency_id" });
+          if (error) {
+            console.warn("Could not save reminder_settings to Supabase:", error);
+          }
+        })();
       }
-      return updated;
-    });
-    toast.success("Preferences saved successfully");
-  }, [agencyId]);
+      toast.success("Preferences saved successfully");
+    },
+    [agencyId, preferences, queryClient]
+  );
 
   // 3. Shared canonical queries (reuses cached data from Dashboard / SalesExpensesHub / ReportsHub)
   const { data: bookingInvoices = [] } = useQuery({
@@ -266,8 +298,14 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
     const now = getKarachiTodayNoon();
     const todayStr = getKarachiYmd(now);
     const nowTimeStr = format(new Date(), "HH:mm");
-    const departureWindowDate = format(addDays(now, preferences.daysBeforeDeparture || 7), "yyyy-MM-dd");
-    const dueWindowDate = format(addDays(now, preferences.daysBeforeDueDate || 3), "yyyy-MM-dd");
+    const departureWindowDate = format(
+      addDays(now, clampDaysBeforeDeparture(preferences.daysBeforeDeparture)),
+      "yyyy-MM-dd"
+    );
+    const dueWindowDate = format(
+      addDays(now, clampDaysBeforeDueDate(preferences.daysBeforeDueDate)),
+      "yyyy-MM-dd"
+    );
 
     // A. CLIENT PAYMENT & OVERDUE INVOICES
     const processedInvoiceNos = new Set<string>();

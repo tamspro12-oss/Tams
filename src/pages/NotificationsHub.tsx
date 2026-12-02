@@ -31,6 +31,12 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useUnifiedAlerts, type PortalAlertItem, type AlertPreferences } from "@/hooks/useUnifiedAlerts";
+import {
+  DEFAULT_DAYS_BEFORE_DEPARTURE,
+  DEFAULT_DAYS_BEFORE_DUE_DATE,
+  clampDaysBeforeDeparture,
+  clampDaysBeforeDueDate,
+} from "@/lib/alertPreferences";
 import { openPaymentVoucher } from "@/lib/openPaymentVoucher";
 import { normalizeVoucherDirection } from "@/lib/paymentVoucherHelpers";
 import { DatePresetFilter, type DatePresetFilterValue } from "@/components/leads-quotes/DatePresetFilter";
@@ -906,9 +912,25 @@ export default function NotificationsHub() {
 
             {/* Threshold & Timing Settings */}
             <div className="space-y-3 pt-3 border-t">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Timing & Threshold Settings
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Timing & Threshold Settings
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    savePreferences({
+                      daysBeforeDeparture: DEFAULT_DAYS_BEFORE_DEPARTURE,
+                      daysBeforeDueDate: DEFAULT_DAYS_BEFORE_DUE_DATE,
+                    })
+                  }
+                  className="h-7 text-[11px] px-2.5 font-semibold"
+                >
+                  Reset Defaults (2d / 1d)
+                </Button>
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
@@ -918,9 +940,10 @@ export default function NotificationsHub() {
                     min="1"
                     max="30"
                     value={preferences.daysBeforeDeparture}
-                    onChange={(e) => savePreferences({ daysBeforeDeparture: Number(e.target.value) || 7 })}
+                    onChange={(e) => savePreferences({ daysBeforeDeparture: clampDaysBeforeDeparture(e.target.value) })}
                     className="h-8 text-xs mt-1"
                   />
+                  <p className="text-[11px] text-muted-foreground mt-1">Default: 2 days</p>
                 </div>
 
                 <div>
@@ -930,9 +953,10 @@ export default function NotificationsHub() {
                     min="1"
                     max="14"
                     value={preferences.daysBeforeDueDate}
-                    onChange={(e) => savePreferences({ daysBeforeDueDate: Number(e.target.value) || 3 })}
+                    onChange={(e) => savePreferences({ daysBeforeDueDate: clampDaysBeforeDueDate(e.target.value) })}
                     className="h-8 text-xs mt-1"
                   />
+                  <p className="text-[11px] text-muted-foreground mt-1">Default: 1 day</p>
                 </div>
 
                 <div>
