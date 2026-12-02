@@ -284,12 +284,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   }, [user?.id, location.pathname, location.search]);
 
   return (
-    <SidebarProvider defaultOpen={true}>
-      <div className="h-[100dvh] md:min-h-screen flex w-full bg-background overflow-hidden">
+    <SidebarProvider defaultOpen={true} className="h-[100dvh] min-h-0 overflow-hidden">
+      <div className="flex h-full min-h-0 w-full bg-background overflow-hidden">
         <AppSidebar />
 
         {/* Main Content */}
-        <main className="flex-1 flex flex-col h-full overflow-hidden w-full">
+        <main className="flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden w-full">
           {/* Header */}
           <header className="border-b border-border/60 bg-background/95 backdrop-blur-xl px-3 md:px-6 lg:px-8 flex items-center justify-between gap-2 md:gap-3 z-40 shrink-0 pt-[env(safe-area-inset-top,0px)] h-[calc(3.5rem+env(safe-area-inset-top,0px))] md:h-16 md:pt-0">
             {/* === MOBILE LEFT: Sidebar Drawer Trigger + Compact Agency Name === */}
@@ -341,7 +341,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </header>
 
           {/* Content Area - Only this container scrolls */}
-          <div className="flex-1 overflow-y-auto overscroll-y-contain">
+          <div data-main-scroll-container="" className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
             <div className="p-4 md:p-4 lg:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-6 w-full">
               <Suspense fallback={<PageContentSkeleton />}>
                 {children ?? <Outlet />}

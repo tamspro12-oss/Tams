@@ -121,15 +121,15 @@ All colors MUST be HSL.
   /* 2. Page background: light blue */
   html,
   body,
-  #root,
-  main,
-  .bg-background,
-  .min-h-screen,
-  [data-page-container] {
-    height: 100%;
+  #root {
+    min-height: 100%;
     margin: 0;
     padding: 0;
-    overscroll-behavior: none;
+    background-color: #e2f1fc !important;
+  }
+
+  main,
+  [data-page-container] {
     background-color: #e2f1fc !important;
   }
 

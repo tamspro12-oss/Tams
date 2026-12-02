@@ -69,7 +69,7 @@ export class SessionManager {
     if (this.listenersAttached || typeof document === "undefined") return;
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
     events.forEach(event => {
-      document.addEventListener(event, this.activityHandler, true);
+      document.addEventListener(event, this.activityHandler, { capture: true, passive: true });
     });
     this.listenersAttached = true;
   }

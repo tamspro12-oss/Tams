@@ -52,6 +52,7 @@ const hideSplash = () => {
   try {
     const splash = document.getElementById('tams-splash');
     if (splash) {
+      splash.style.pointerEvents = 'none';
       splash.style.transition = 'opacity 0.25s ease';
       splash.style.opacity = '0';
       setTimeout(() => {

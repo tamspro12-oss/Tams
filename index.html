@@ -179,6 +179,7 @@
         var dismiss = function() {
           var el = document.getElementById('tams-splash');
           if (el) {
+            el.style.pointerEvents = 'none';
             el.style.transition = 'opacity 0.3s ease';
             el.style.opacity = '0';
             setTimeout(function() { if (el && el.parentNode) el.parentNode.removeChild(el); }, 300);

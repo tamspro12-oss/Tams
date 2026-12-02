@@ -240,7 +240,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div ref={containerRef} className="relative h-full overflow-auto">
+    <div ref={containerRef} className="relative">
       {/* Pull-to-refresh indicator */}
       <div
         className="absolute top-0 left-0 right-0 flex items-center justify-center transition-all duration-200 ease-out z-20 pointer-events-none"
