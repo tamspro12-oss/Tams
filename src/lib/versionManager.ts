@@ -1,7 +1,7 @@
 /* global __APP_VERSION__, __APP_BUILD_ID__ */
 // Version control and update management
 const CURRENT_VERSION =
-  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.0";
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.1";
 const CURRENT_BUILD_ID =
   typeof __APP_BUILD_ID__ !== "undefined" ? __APP_BUILD_ID__ : "dev";
 
@@ -26,6 +26,12 @@ export interface RemoteVersionManifest {
 }
 
 export const VERSION_CHANGELOG = {
+  "3.8.1": [
+    "Defaulted public Umrah Cost Calculator Sharing Type to Sharing (including Reset defaults)",
+    "Added Balance Direction toggle and colored summary to Opening Balance across all party forms",
+    "Upgraded section and settings tab buttons with high-contrast brand teal styling and mobile scroll",
+    "Unified smarter list search across invoices, vouchers, refunds, expenses, parties, banks, ledger, reports, quotations, queries, and notifications",
+  ],
   "3.8.0": [
     "Removed B2B Agents section, routes, and navigation entries",
     "Faster authentication, persistent layout navigation, and unified query caching",

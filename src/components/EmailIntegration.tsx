@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { History, Trash2, Key } from "lucide-react";
 import { SettingsTabSkeleton } from "@/components/SettingsSkeleton";
 
@@ -36,29 +37,20 @@ export function EmailIntegration({ initialSubTab = "config" }: EmailIntegrationP
       {/* Three clean sub-tabs in exact specified order */}
       <div className="sticky top-[52px] z-20 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/40">
         <Tabs value={activeSubTab} onValueChange={handleSubTabChange} className="w-full">
-          <TabsList className="h-9 p-1 bg-muted/60 border rounded-lg flex items-center justify-start gap-1 w-full sm:w-fit overflow-x-auto shadow-xs">
-            <TabsTrigger
-              value="config"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+          <SectionTabsList>
+            <SectionTabsTrigger value="config" size="sm">
               <Key className="w-3.5 h-3.5 text-blue-500" />
               Email Configuration
-            </TabsTrigger>
-            <TabsTrigger
-              value="history"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="history" size="sm">
               <History className="w-3.5 h-3.5 text-primary" />
               Email History
-            </TabsTrigger>
-            <TabsTrigger
-              value="cleanup"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="cleanup" size="sm">
               <Trash2 className="w-3.5 h-3.5 text-destructive" />
               Email Log Cleanup
-            </TabsTrigger>
-          </TabsList>
+            </SectionTabsTrigger>
+          </SectionTabsList>
         </Tabs>
       </div>
 

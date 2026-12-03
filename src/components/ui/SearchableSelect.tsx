@@ -6,7 +6,7 @@ import {
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Search, ChevronsUpDown, Check, X, Plus } from "lucide-react";
-import { cleanPastedSearch } from "@/lib/searchUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { cn } from "@/lib/utils";
 
 export interface SearchableSelectItem {
@@ -89,14 +89,18 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   }, [items, value]);
 
   const filteredItems = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return items;
+    if (!search.trim()) return items;
     return items.filter((item) => {
-      const matchLabel = item.label.toLowerCase().includes(term);
-      const matchSub = item.sublabel ? item.sublabel.toLowerCase().includes(term) : false;
-      const matchBadge = item.badge ? item.badge.toLowerCase().includes(term) : false;
-      const matchSearch = item.searchText ? item.searchText.toLowerCase().includes(term) : false;
-      return matchLabel || matchSub || matchBadge || matchSearch;
+      const cleanSubCode = item.sublabel
+        ? item.sublabel.replace(/^[(\s]+|[)\s]+$/g, "")
+        : undefined;
+      return matchesSmartSearch(
+        {
+          docNumbers: [cleanSubCode],
+          textFields: [item.label, item.sublabel, item.badge, item.searchText],
+        },
+        search
+      );
     });
   }, [items, search]);
 

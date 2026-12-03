@@ -6,18 +6,19 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentNumberControl } from "@/components/ui/DocumentNumberControl";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { OpeningBalanceField } from "@/components/parties/OpeningBalanceField";
 import { Party, useParties } from "@/hooks/useParties";
 import { supabase } from "@/integrations/supabase/client";
 import { createRequestId } from "@/lib/atomicSave";
 import { runUiAtomicSave } from "@/lib/atomicSaveUi";
+import {
+  getDefaultOpeningBalanceDirection,
+  OpeningBalanceDirection,
+  parseOpeningBalanceFromParty,
+  resolveOpeningBalanceSignedValue,
+} from "@/lib/openingBalanceDirection";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
-import { Info, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { toast } from "sonner";
 
 interface AddPartyDialogProps {
@@ -61,8 +62,13 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
   const [creditLimit, setCreditLimit] = useState<string>(
     partyToEdit ? String(partyToEdit.credit_limit || 0) : "0"
   );
-  const [openingBalance, setOpeningBalance] = useState<string>(
-    partyToEdit ? String(partyToEdit.opening_balance || 0) : "0"
+  const initialOpening = parseOpeningBalanceFromParty(
+    partyToEdit?.opening_balance,
+    partyToEdit ? partyToEdit.type : initialType
+  );
+  const [openingBalance, setOpeningBalance] = useState<string>(initialOpening.amountText);
+  const [openingBalanceDirection, setOpeningBalanceDirection] = useState<OpeningBalanceDirection>(
+    initialOpening.direction
   );
   const [notes, setNotes] = useState(partyToEdit?.notes || "");
 
@@ -70,7 +76,9 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
   useEffect(() => {
     if (open) {
       if (partyToEdit) {
-        setType(partyToEdit.type || "client");
+        const nextType = partyToEdit.type || "client";
+        const parsed = parseOpeningBalanceFromParty(partyToEdit.opening_balance, nextType);
+        setType(nextType);
         setName(partyToEdit.name || "");
         setCodePreview(partyToEdit.code || "—");
         setPhone(partyToEdit.phone || "");
@@ -78,7 +86,8 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
         setCity(partyToEdit.city || "");
         setAddress(partyToEdit.address || "");
         setCreditLimit(String(partyToEdit.credit_limit || 0));
-        setOpeningBalance(String(partyToEdit.opening_balance || 0));
+        setOpeningBalance(parsed.amountText);
+        setOpeningBalanceDirection(parsed.direction);
         setNotes(partyToEdit.notes || "");
       } else {
         setType(initialType);
@@ -89,6 +98,7 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
         setAddress("");
         setCreditLimit("0");
         setOpeningBalance("0");
+        setOpeningBalanceDirection(getDefaultOpeningBalanceDirection(initialType));
         setNotes("");
       }
     }
@@ -145,9 +155,8 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
     }
 
     const rawCredit = Number.parseFloat(creditLimit);
-    const rawOpening = Number.parseFloat(openingBalance);
     const parsedCredit = Number.isFinite(rawCredit) ? rawCredit : 0;
-    const parsedOpening = Number.isFinite(rawOpening) ? rawOpening : 0;
+    const parsedOpening = resolveOpeningBalanceSignedValue(openingBalance, openingBalanceDirection);
 
     if (parsedCredit < 0) {
       toast.error("Credit limit cannot be negative");
@@ -216,12 +225,20 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
     });
   };
 
+  const initialDirtyOpening = parseOpeningBalanceFromParty(
+    partyToEdit?.opening_balance,
+    partyToEdit?.type || initialType
+  );
   const isDirty = Boolean(
     name.trim() !== (partyToEdit?.name || "") ||
+    type !== (partyToEdit?.type || initialType) ||
     phone.trim() !== (partyToEdit?.phone || "") ||
     email.trim() !== (partyToEdit?.email || "") ||
     city.trim() !== (partyToEdit?.city || "") ||
     address.trim() !== (partyToEdit?.address || "") ||
+    creditLimit !== String(partyToEdit?.credit_limit || 0) ||
+    openingBalance !== initialDirtyOpening.amountText ||
+    openingBalanceDirection !== initialDirtyOpening.direction ||
     notes.trim() !== (partyToEdit?.notes || "")
   );
 
@@ -269,7 +286,10 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
               </Label>
               <Select
                 value={type}
-                onValueChange={(val: any) => setType(val)}
+                onValueChange={(val: "client" | "vendor" | "both") => {
+                  setType(val);
+                  setOpeningBalanceDirection(getDefaultOpeningBalanceDirection(val));
+                }}
                 disabled={isTypeLocked}
               >
                 <SelectTrigger className="h-8 text-xs mt-1">
@@ -322,40 +342,17 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
             </div>
           </div>
 
-          {/* LINE 2: Opening Balance (PKR) | Credit Limit (PKR) | City | Address */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <div>
-              <div className="flex items-center gap-1">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Opening Balance (PKR)
-                </Label>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        className="inline-flex text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                        title="Positive = party owes you. Negative = you owe party."
-                      >
-                        <Info className="w-3 h-3" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="text-xs max-w-xs">
-                      Positive = party owes you. Negative = you owe party.
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              <Input
-                type="number"
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                placeholder="0"
-                className="h-8 text-xs text-right tabular-nums font-mono mt-1"
-              />
-            </div>
+          {/* LINE 2: Opening Balance (PKR) + Balance Direction toggle */}
+          <OpeningBalanceField
+            partyType={type}
+            amount={openingBalance}
+            direction={openingBalanceDirection}
+            onAmountChange={setOpeningBalance}
+            onDirectionChange={setOpeningBalanceDirection}
+          />
 
+          {/* LINE 3: Credit Limit (PKR) | City | Address */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Credit Limit (PKR)

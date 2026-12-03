@@ -4,7 +4,11 @@ import { SeoHead } from "@/components/SeoHead";
 import { FileText, MessageSquare } from "lucide-react";
 import { useQuotations } from "@/hooks/useQuotations";
 import { useQueries } from "@/hooks/useStorage";
-import { cn } from "@/lib/utils";
+import {
+  SectionTabBar,
+  SectionTabButton,
+  SectionTabCount,
+} from "@/components/ui/SectionTabs";
 
 import Quotations from "@/pages/Quotations";
 import Queries from "@/pages/Queries";
@@ -69,65 +73,35 @@ export default function LeadsQuotesHub() {
         path="/app/leads-quotes"
       />
 
-      {/* Pill Switcher / Segmented Control (Height 40px / h-10 on desktop, 44px+ on mobile) */}
-      <div className="shrink-0 flex items-center justify-between gap-2 pb-1 border-b border-border/50">
-        <div className="w-full md:w-auto p-1 bg-muted/60 dark:bg-muted/40 border border-border/70 rounded-xl min-h-[44px] md:h-10 flex flex-wrap md:flex-nowrap items-center gap-1 shadow-inner">
+      {/* Tab Switcher */}
+      <div className="shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+        <SectionTabBar>
           {/* Tab 1: Quotations (First and Default) */}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === "quotations"}
+          <SectionTabButton
+            active={currentTab === "quotations"}
             onClick={() => handleTabChange("quotations")}
-            className={cn(
-              "flex-1 md:flex-initial min-h-[40px] md:min-h-0 md:h-8 px-3 md:px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-150 select-none min-w-0",
-              currentTab === "quotations"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-            )}
             title="Quotations (Ctrl/Cmd+1)"
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>Quotations</span>
-            <span
-              className={cn(
-                "text-[10px] px-1.5 py-0.2 rounded-full font-mono transition-colors",
-                currentTab === "quotations"
-                  ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                  : "bg-muted text-muted-foreground"
-              )}
-            >
+            <SectionTabCount active={currentTab === "quotations"}>
               {quotations.length}
-            </span>
-          </button>
+            </SectionTabCount>
+          </SectionTabButton>
 
           {/* Tab 2: Client Queries & Leads */}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === "queries"}
+          <SectionTabButton
+            active={currentTab === "queries"}
             onClick={() => handleTabChange("queries")}
-            className={cn(
-              "flex-1 md:flex-initial min-h-[40px] md:min-h-0 md:h-8 px-3 md:px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-150 select-none min-w-0",
-              currentTab === "queries"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-            )}
             title="Client Queries & Leads (Ctrl/Cmd+2)"
           >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Client Queries & Leads</span>
-            <span
-              className={cn(
-                "text-[10px] px-1.5 py-0.2 rounded-full font-mono transition-colors",
-                currentTab === "queries"
-                  ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                  : "bg-muted text-muted-foreground"
-              )}
-            >
+            <span>Client Queries & Leads</span>
+            <SectionTabCount active={currentTab === "queries"}>
               {queries.length}
-            </span>
-          </button>
-        </div>
+            </SectionTabCount>
+          </SectionTabButton>
+        </SectionTabBar>
       </div>
 
       {/* Active Tab View */}

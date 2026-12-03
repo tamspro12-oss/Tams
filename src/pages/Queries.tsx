@@ -41,6 +41,7 @@ import {
   type DatePresetFilterValue,
 } from "@/components/leads-quotes/DatePresetFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { cn } from "@/lib/utils";
 
 const priorityConfig: Record<string, { label: string; badgeClass: string; dotClass: string }> = {
@@ -124,12 +125,14 @@ export default function Queries() {
       if (filterStatus !== "all" && q.status !== filterStatus) return false;
 
       if (searchInput.trim()) {
-        const s = searchInput.toLowerCase();
-        const matchName = q.client_name?.toLowerCase().includes(s);
-        const matchPhone = q.contact_number?.includes(s);
-        const matchText = q.query_text?.toLowerCase().includes(s);
-        const matchAssignee = q.assigned_to?.toLowerCase().includes(s);
-        if (!matchName && !matchPhone && !matchText && !matchAssignee) return false;
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [q.query_no, q.reference_no, q.booking_invoice_no],
+            textFields: [q.client_name, q.contact_number, q.query_text, q.assigned_to],
+          },
+          searchInput
+        );
+        if (!matched) return false;
       }
 
       return true;
@@ -298,6 +301,13 @@ export default function Queries() {
             placeholder="Search by client, phone, request text, assignee..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData("text");
+              if (pasted) {
+                e.preventDefault();
+                setSearchInput(cleanPastedSearch(pasted));
+              }
+            }}
           />
           {searchInput && (
             <button

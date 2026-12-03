@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { SeoHead } from "@/components/SeoHead";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -64,7 +65,7 @@ import {
   parsePaymentVoucherUrlParams,
   type VoucherDirection,
 } from "@/lib/paymentVoucherHelpers";
-import { matchesMultipleFields, cleanPastedSearch } from "@/lib/searchUtils";
+import { matchesSmartSearch, cleanPastedSearch } from "@/lib/searchUtils";
 import { cn } from "@/lib/utils";
 import {
   SALES_SUB_SECTIONS,
@@ -474,18 +475,20 @@ export default function SalesExpensesHub() {
         // 2. Search query live-filter: invoice number, client/vendor name, phone, PNR, ticket/passport number, service, status
         if (invoiceSearch.trim()) {
           const clientName = inv.party?.name || inv.client_name || "";
-          const matches = matchesMultipleFields(
-            [
-              inv.invoice_no,
-              clientName,
-              inv.vendor?.name,
-              inv.party?.phone,
-              inv.pnr,
-              inv.ticket_no,
-              inv.passport_no,
-              inv.service,
-              inv.payment_status,
-            ],
+          const matches = matchesSmartSearch(
+            {
+              docNumbers: [inv.invoice_no],
+              textFields: [
+                clientName,
+                inv.vendor?.name,
+                inv.party?.phone,
+                inv.pnr,
+                inv.ticket_no,
+                inv.passport_no,
+                inv.service,
+                inv.payment_status,
+              ],
+            },
             invoiceSearch
           );
           if (!matches) return false;
@@ -534,18 +537,19 @@ export default function SalesExpensesHub() {
 
       // 2. Search query live-filter
       if (voucherSearch.trim()) {
-        const matches = matchesMultipleFields(
-          [
-            v.voucher_no,
-            v.party?.name,
-            v.party?.phone,
-            v.reference_no,
-            v.notes,
-            v.payment_mode,
-            v.amount,
-            v.ticket_no,
-            v.pnr,
-          ],
+        const matches = matchesSmartSearch(
+          {
+            docNumbers: [v.voucher_no, v.reference_no],
+            textFields: [
+              v.party?.name,
+              v.party?.phone,
+              v.notes,
+              v.payment_mode,
+              v.amount,
+              v.ticket_no,
+              v.pnr,
+            ],
+          },
           voucherSearch
         );
         if (!matches) return false;
@@ -592,16 +596,18 @@ export default function SalesExpensesHub() {
         const refundNo = r.refund_no || r.reference_no || `REF-${r.id.slice(0, 6)}`;
         const party = getRefundPartyName(r);
         const refInfo = getRefundRefInfo(r);
-        const matches = matchesMultipleFields(
-          [
-            refundNo,
-            party,
-            refInfo,
-            r.reason,
-            r.payment_mode,
-            r.notes,
-            r.refund_amount,
-          ],
+        const matches = matchesSmartSearch(
+          {
+            docNumbers: [refundNo],
+            textFields: [
+              party,
+              refInfo,
+              r.reason,
+              r.payment_mode,
+              r.notes,
+              r.refund_amount,
+            ],
+          },
           refundSearch
         );
         if (!matches) return false;
@@ -649,8 +655,11 @@ export default function SalesExpensesHub() {
           e.reference_no ||
           (e.id ? `EXP-${e.id.slice(0, 6)}` : "");
 
-        const matches = matchesMultipleFields(
-          [category, particulars, refNo, paidFrom, amt, expNo, e.bank_name],
+        const matches = matchesSmartSearch(
+          {
+            docNumbers: [refNo, expNo],
+            textFields: [category, particulars, paidFrom, amt, e.bank_name],
+          },
           expenseSearch
         );
         if (!matches) return false;
@@ -1596,18 +1605,17 @@ export default function SalesExpensesHub() {
       {/* 4 Canonical Sub-Tabs */}
       <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/50">
         <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="w-full justify-start overflow-x-auto h-11 p-1 bg-muted/60 border">
+          <SectionTabsList>
             {SALES_SUB_SECTIONS.map((sub) => (
-              <TabsTrigger
+              <SectionTabsTrigger
                 key={sub.id}
                 value={sub.id}
-                className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
               >
                 <sub.icon className={cn("w-4 h-4", sub.iconColorClass)} />
                 {sub.fullLabel}
-              </TabsTrigger>
+              </SectionTabsTrigger>
             ))}
-          </TabsList>
+          </SectionTabsList>
         </Tabs>
       </div>
 

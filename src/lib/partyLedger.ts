@@ -1,6 +1,7 @@
 import { format, parseISO, startOfMonth, endOfMonth, subMonths, isValid } from "date-fns";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
 import { getKarachiTodayNoon, getKarachiYmd } from "@/lib/karachiTime";
+import { matchesSmartSearch } from "@/lib/searchUtils";
 
 export interface PartyLedgerPartyInput {
   id: string;
@@ -713,7 +714,7 @@ export function filterPartyLedgerRows(
   const fallbackClosing = typeof ledger?.closingBalance === "number" ? ledger.closingBalance : 0;
 
   const { fromDate, toDate } = resolveLedgerFilterDates(datePreset, customFrom, customTo, todayYmd);
-  const refQ = referenceSearch.trim().toLowerCase();
+  const refQ = referenceSearch.trim();
 
   const rowsNewestFirst = baseEntriesNewest.filter((row) => {
     if (fromDate && row.date < fromDate) return false;
@@ -725,9 +726,14 @@ export function filterPartyLedgerRows(
     }
 
     if (refQ) {
-      const refMatch = (row.reference || "").toLowerCase().includes(refQ);
-      const descMatch = (row.description || "").toLowerCase().includes(refQ);
-      if (!refMatch && !descMatch) return false;
+      const matched = matchesSmartSearch(
+        {
+          docNumbers: [row.reference],
+          textFields: [row.description],
+        },
+        refQ
+      );
+      if (!matched) return false;
     }
 
     return true;

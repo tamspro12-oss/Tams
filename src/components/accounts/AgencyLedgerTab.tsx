@@ -41,7 +41,7 @@ import { toast } from "sonner";
 import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { cn } from "@/lib/utils";
 import { CopyValue } from "@/components/ui/CopyValue";
-import { cleanPastedSearch } from "@/lib/searchUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -156,13 +156,13 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
         return false;
       }
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const partyName = (tx.party_name || "").toLowerCase();
-        const pnr = (tx.booking_ref || tx.reference_no || "").toLowerCase();
-        const notes = (tx.notes || "").toLowerCase();
-        const cat = (tx.category || "").toLowerCase();
-        const acc = (tx.account_name || "").toLowerCase();
-        return partyName.includes(q) || pnr.includes(q) || notes.includes(q) || cat.includes(q) || acc.includes(q);
+        return matchesSmartSearch(
+          {
+            docNumbers: [tx.booking_ref, tx.reference_no],
+            textFields: [tx.party_name, tx.notes, tx.category, tx.account_name],
+          },
+          searchQuery
+        );
       }
       return true;
     });

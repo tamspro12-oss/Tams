@@ -1,5 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from "react";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { User, Users, Lock, Shield, Mail, FileText, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -36,40 +37,28 @@ export function AccountSettings() {
       {/* Sub-navigation Segment Tabs */}
       <div className="sticky top-[52px] z-20 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/40">
         <Tabs value={subView} onValueChange={(v) => setSubView(v as AccountSubView)} className="w-full">
-          <TabsList className="h-9 p-1 bg-muted/60 border rounded-lg flex items-center justify-start gap-1 w-full sm:w-fit overflow-x-auto shadow-xs">
+          <SectionTabsList>
             {isAdmin && (
               <>
-                <TabsTrigger
-                  value="admin"
-                  className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all shrink-0"
-                >
+                <SectionTabsTrigger value="admin" size="sm">
                   <User className="w-3.5 h-3.5 text-primary" />
                   Admin & Subscription
-                </TabsTrigger>
-                <TabsTrigger
-                  value="subusers"
-                  className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all shrink-0"
-                >
+                </SectionTabsTrigger>
+                <SectionTabsTrigger value="subusers" size="sm">
                   <Users className="w-3.5 h-3.5 text-blue-500" />
                   Sub-Users
-                </TabsTrigger>
+                </SectionTabsTrigger>
               </>
             )}
-            <TabsTrigger
-              value="security"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="security" size="sm">
               <Lock className="w-3.5 h-3.5 text-amber-500" />
               Security & Password
-            </TabsTrigger>
-            <TabsTrigger
-              value="legal"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all shrink-0"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="legal" size="sm">
               <Shield className="w-3.5 h-3.5 text-emerald-500" />
               Legal & Support
-            </TabsTrigger>
-          </TabsList>
+            </SectionTabsTrigger>
+          </SectionTabsList>
         </Tabs>
       </div>
 

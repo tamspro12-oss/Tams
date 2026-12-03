@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { FileText, Receipt, MessageSquare } from "lucide-react";
 import { SettingsTabSkeleton } from "@/components/SettingsSkeleton";
 
@@ -36,29 +37,20 @@ export function BrandingSettings() {
           onValueChange={handleViewChange}
           className="w-full"
         >
-          <TabsList className="h-9 p-1 bg-muted/60 border rounded-lg flex items-center justify-start gap-1 w-full sm:w-fit overflow-x-auto shadow-xs">
-            <TabsTrigger
-              value="invoice"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+          <SectionTabsList>
+            <SectionTabsTrigger value="invoice" size="sm">
               <Receipt className="w-3.5 h-3.5 text-blue-500" />
               Invoice Template
-            </TabsTrigger>
-            <TabsTrigger
-              value="booking"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="booking" size="sm">
               <FileText className="w-3.5 h-3.5 text-emerald-500" />
               Booking Template
-            </TabsTrigger>
-            <TabsTrigger
-              value="reminder"
-              className="gap-1.5 text-xs font-semibold px-3 py-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs rounded-md transition-all"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="reminder" size="sm">
               <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
               Reminder Messages
-            </TabsTrigger>
-          </TabsList>
+            </SectionTabsTrigger>
+          </SectionTabsList>
         </Tabs>
       </div>
 

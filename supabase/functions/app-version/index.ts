@@ -1,6 +1,6 @@
 import { corsHeaders } from '../_shared/cors.ts';
 
-const CURRENT_VERSION = '3.8.0'; // Update this with each deployment
+const CURRENT_VERSION = '3.8.1'; // Update this with each deployment
 
 Deno.serve(async (req) => {
   // Handle CORS preflight requests
@@ -15,6 +15,12 @@ Deno.serve(async (req) => {
       version: CURRENT_VERSION,
       timestamp: new Date().toISOString(),
       changelog: {
+        '3.8.1': [
+          'Defaulted public Umrah Cost Calculator Sharing Type to Sharing (including Reset defaults)',
+          'Added Balance Direction toggle and colored summary to Opening Balance across all party forms',
+          'Upgraded section and settings tab buttons with high-contrast brand teal styling and mobile scroll',
+          'Unified smarter list search across invoices, vouchers, refunds, expenses, parties, banks, ledger, reports, quotations, queries, and notifications',
+        ],
         '3.8.0': [
           'Removed B2B Agents section, routes, and navigation entries',
           'Faster authentication, persistent layout navigation, and unified query caching',

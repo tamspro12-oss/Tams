@@ -41,6 +41,7 @@ import { openPaymentVoucher } from "@/lib/openPaymentVoucher";
 import { normalizeVoucherDirection } from "@/lib/paymentVoucherHelpers";
 import { DatePresetFilter, type DatePresetFilterValue } from "@/components/leads-quotes/DatePresetFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { NewReminderDialog } from "@/components/NewReminderDialog";
 import { CopyValue } from "@/components/ui/CopyValue";
 import { Switch } from "@/components/ui/switch";
@@ -58,6 +59,11 @@ import {
 import { useReminders } from "@/hooks/useReminders";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import {
+  SectionTabBar,
+  SectionTabButton,
+  SectionTabCount,
+} from "@/components/ui/SectionTabs";
 
 type NotificationTab = "all" | "travel" | "accounts" | "reminders" | "preferences";
 type StatusFilter = "active" | "done" | "snoozed" | "all";
@@ -131,24 +137,21 @@ export default function NotificationsHub() {
 
       // 4. Search query: title, client, invoice no, PNR, ticket no
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesTitle = item.title.toLowerCase().includes(q);
-        const matchesDesc = item.description.toLowerCase().includes(q);
-        const matchesClient = item.clientName ? item.clientName.toLowerCase().includes(q) : false;
-        const matchesVendor = item.vendorName ? item.vendorName.toLowerCase().includes(q) : false;
-        const matchesInvoice = item.invoiceNo ? item.invoiceNo.toLowerCase().includes(q) : false;
-        const matchesPnr = item.pnr ? item.pnr.toLowerCase().includes(q) : false;
-        const matchesTicket = item.ticketNo ? item.ticketNo.toLowerCase().includes(q) : false;
-
-        if (
-          !matchesTitle &&
-          !matchesDesc &&
-          !matchesClient &&
-          !matchesVendor &&
-          !matchesInvoice &&
-          !matchesPnr &&
-          !matchesTicket
-        ) {
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [item.invoiceNo],
+            textFields: [
+              item.title,
+              item.description,
+              item.clientName,
+              item.vendorName,
+              item.pnr,
+              item.ticketNo,
+            ],
+          },
+          searchQuery
+        );
+        if (!matched) {
           return false;
         }
       }
@@ -249,119 +252,66 @@ export default function NotificationsHub() {
           </div>
         </div>
 
-        {/* Tabs Bar styled like Sales & Expenses: All Activity | Flights & Umrah | Accounts & Operations | My Reminders | Preferences */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1 bg-muted/60 dark:bg-muted/40 p-1 rounded-xl border">
-            <button
-              type="button"
+        {/* Tabs Bar: All Activity | Flights & Umrah | Accounts & Operations | My Reminders | Preferences */}
+        <div className="flex items-center justify-between gap-2 pb-1">
+          <SectionTabBar>
+            <SectionTabButton
+              active={currentTab === "all"}
+              size="sm"
               onClick={() => handleTabChange("all")}
-              className={cn(
-                "h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap",
-                currentTab === "all"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-              )}
             >
               <Bell className="w-3.5 h-3.5" />
               <span>All Activity</span>
-              <span
-                className={cn(
-                  "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
-                  currentTab === "all"
-                    ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                    : "bg-muted text-muted-foreground"
-                )}
-              >
+              <SectionTabCount active={currentTab === "all"}>
                 {counts.all}
-              </span>
-            </button>
+              </SectionTabCount>
+            </SectionTabButton>
 
-            <button
-              type="button"
+            <SectionTabButton
+              active={currentTab === "travel"}
+              size="sm"
               onClick={() => handleTabChange("travel")}
-              className={cn(
-                "h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap",
-                currentTab === "travel"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-              )}
             >
               <Plane className="w-3.5 h-3.5 text-blue-500" />
               <span>Flights & Umrah</span>
-              <span
-                className={cn(
-                  "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
-                  currentTab === "travel"
-                    ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                    : "bg-muted text-muted-foreground"
-                )}
-              >
+              <SectionTabCount active={currentTab === "travel"}>
                 {counts.travel}
-              </span>
-            </button>
+              </SectionTabCount>
+            </SectionTabButton>
 
-            <button
-              type="button"
+            <SectionTabButton
+              active={currentTab === "accounts"}
+              size="sm"
               onClick={() => handleTabChange("accounts")}
-              className={cn(
-                "h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap",
-                currentTab === "accounts"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-              )}
             >
               <Wallet className="w-3.5 h-3.5 text-emerald-500" />
               <span>Accounts & Operations</span>
-              <span
-                className={cn(
-                  "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
-                  currentTab === "accounts"
-                    ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                    : "bg-muted text-muted-foreground"
-                )}
-              >
+              <SectionTabCount active={currentTab === "accounts"}>
                 {counts.accounts}
-              </span>
-            </button>
+              </SectionTabCount>
+            </SectionTabButton>
 
-            <button
-              type="button"
+            <SectionTabButton
+              active={currentTab === "reminders"}
+              size="sm"
               onClick={() => handleTabChange("reminders")}
-              className={cn(
-                "h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap",
-                currentTab === "reminders"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-              )}
             >
               <Clock className="w-3.5 h-3.5 text-amber-500" />
               <span>My Reminders</span>
-              <span
-                className={cn(
-                  "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
-                  currentTab === "reminders"
-                    ? "bg-primary-foreground/20 text-primary-foreground font-bold"
-                    : "bg-muted text-muted-foreground"
-                )}
-              >
+              <SectionTabCount active={currentTab === "reminders"}>
                 {counts.reminders}
-              </span>
-            </button>
+              </SectionTabCount>
+            </SectionTabButton>
 
-            <button
-              type="button"
+            <SectionTabButton
+              active={currentTab === "preferences"}
+              size="sm"
               onClick={() => handleTabChange("preferences")}
-              className={cn(
-                "h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all select-none whitespace-nowrap",
-                currentTab === "preferences"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-              )}
             >
               <Sliders className="w-3.5 h-3.5 text-purple-500" />
               <span>Preferences</span>
-            </button>
-          </div>
+            </SectionTabButton>
+          </SectionTabBar>
 
           {currentTab !== "preferences" && (
             <div className="flex items-center gap-2 shrink-0">
@@ -388,6 +338,13 @@ export default function NotificationsHub() {
               placeholder="Search by title, client, invoice no, PNR, or ticket no..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData("text");
+                if (pasted) {
+                  e.preventDefault();
+                  setSearchQuery(cleanPastedSearch(pasted));
+                }
+              }}
               className="h-11 md:h-8 pl-8 text-base md:text-xs bg-white dark:bg-slate-950"
             />
           </div>

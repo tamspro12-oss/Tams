@@ -17,7 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { useParties, type Party } from "@/hooks/useParties";
 import { useAccounts, type AccountItem } from "@/hooks/useUnifiedTransactions";
 import { useQuotations } from "@/hooks/useQuotations";
@@ -39,6 +40,7 @@ import { Lock } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { CopyValue } from "@/components/ui/CopyValue";
+import { matchesSmartSearch } from "@/lib/searchUtils";
 import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
 import {
   buildAccountStatementRows,
@@ -520,12 +522,14 @@ export default function ReportsHub() {
       }
       // Search query (Find Booking)
       if (filters.searchQuery.trim()) {
-        const q = filters.searchQuery.toLowerCase();
-        const mInv = inv.invoice_no?.toLowerCase().includes(q);
-        const mPnr = inv.pnr?.toLowerCase().includes(q);
-        const mTicket = inv.ticket_no?.toLowerCase().includes(q);
-        const mParty = (inv.party?.name || inv.client_name || "").toLowerCase().includes(q);
-        if (!mInv && !mPnr && !mTicket && !mParty) return false;
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [inv.invoice_no],
+            textFields: [inv.pnr, inv.ticket_no, inv.party?.name || inv.client_name],
+          },
+          filters.searchQuery
+        );
+        if (!matched) return false;
       }
       return true;
     });
@@ -536,11 +540,14 @@ export default function ReportsHub() {
     return rawExpenses.filter((e: any) => {
       if (!isDateInRange(e.expense_date)) return false;
       if (filters.searchQuery.trim()) {
-        const q = filters.searchQuery.toLowerCase();
-        const mRef = (e.reference_number || "").toLowerCase().includes(q);
-        const mType = (e.expense_type || "").toLowerCase().includes(q);
-        const mNotes = (e.notes || "").toLowerCase().includes(q);
-        if (!mRef && !mType && !mNotes) return false;
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [e.reference_number],
+            textFields: [e.expense_type, e.notes],
+          },
+          filters.searchQuery
+        );
+        if (!matched) return false;
       }
       return true;
     });
@@ -551,10 +558,14 @@ export default function ReportsHub() {
     return rawRefunds.filter((r: any) => {
       if (!isDateInRange(r.refund_date)) return false;
       if (filters.searchQuery.trim()) {
-        const q = filters.searchQuery.toLowerCase();
-        const mRef = (r.refund_no || "").toLowerCase().includes(q);
-        const mReason = (r.reason || "").toLowerCase().includes(q);
-        if (!mRef && !mReason) return false;
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [r.refund_no],
+            textFields: [r.reason],
+          },
+          filters.searchQuery
+        );
+        if (!matched) return false;
       }
       return true;
     });
@@ -1046,22 +1057,16 @@ export default function ReportsHub() {
       {/* 2 Main Tabs: Ledger | Financial Reports */}
       <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/50">
         <Tabs value={mainTab} onValueChange={handleMainTabChange} className="w-full">
-          <TabsList className="grid grid-cols-2 sm:inline-flex sm:w-auto w-full h-11 p-1 bg-muted/60 border rounded-xl">
-            <TabsTrigger
-              value="ledger"
-              className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
-            >
+          <SectionTabsList>
+            <SectionTabsTrigger value="ledger">
               <FileText className="w-4 h-4 text-blue-600 shrink-0" />
               <span>Ledger</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="financial-reports"
-              className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
-            >
+            </SectionTabsTrigger>
+            <SectionTabsTrigger value="financial-reports">
               <Scale className="w-4 h-4 text-purple-600 shrink-0" />
               <span>Financial Reports</span>
-            </TabsTrigger>
-          </TabsList>
+            </SectionTabsTrigger>
+          </SectionTabsList>
         </Tabs>
       </div>
 
@@ -1087,22 +1092,16 @@ export default function ReportsHub() {
               onValueChange={(val) => handleLedgerSectionChange(val as LedgerSubSection)}
               className="w-full sm:w-auto"
             >
-              <TabsList className="grid grid-cols-2 sm:inline-flex sm:w-auto w-full h-auto min-h-[42px] p-1 bg-muted/80 border rounded-lg">
-                <TabsTrigger
-                  value="account-statement"
-                  className="gap-1.5 whitespace-normal sm:whitespace-nowrap text-center leading-tight py-2 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold cursor-pointer"
-                >
+              <SectionTabsList>
+                <SectionTabsTrigger value="account-statement" size="sm">
                   <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>Account Statement</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="daily-report"
-                  className="gap-1.5 whitespace-normal sm:whitespace-nowrap text-center leading-tight py-2 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold cursor-pointer"
-                >
+                </SectionTabsTrigger>
+                <SectionTabsTrigger value="daily-report" size="sm">
                   <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Daily Report (Day Book)</span>
-                </TabsTrigger>
-              </TabsList>
+                </SectionTabsTrigger>
+              </SectionTabsList>
             </Tabs>
           </div>
 
@@ -1324,50 +1323,32 @@ export default function ReportsHub() {
                 onValueChange={(val) => handleFinancialModeChange(val as FinancialSubReport)}
                 className="w-full"
               >
-                <TabsList className="inline-flex w-max min-w-full sm:w-auto justify-start h-11 p-1 bg-muted/60 border flex-nowrap">
-                  <TabsTrigger
-                    value="pnl"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                <SectionTabsList>
+                  <SectionTabsTrigger value="pnl">
                     <TrendingUp className="w-4 h-4 text-emerald-600" />
                     1. Profit &amp; Loss
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="booking_report"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                  </SectionTabsTrigger>
+                  <SectionTabsTrigger value="booking_report">
                     <TrendingUp className="w-4 h-4 text-teal-600" />
                     2. Booking Report (Profit)
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="accounts_summary"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                  </SectionTabsTrigger>
+                  <SectionTabsTrigger value="accounts_summary">
                     <Wallet className="w-4 h-4 text-blue-600" />
                     3. Account Summary
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="assets_dues"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                  </SectionTabsTrigger>
+                  <SectionTabsTrigger value="assets_dues">
                     <Scale className="w-4 h-4 text-purple-600" />
                     4. Assets
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="monthly_income"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                  </SectionTabsTrigger>
+                  <SectionTabsTrigger value="monthly_income">
                     <Calendar className="w-4 h-4 text-teal-600" />
                     5. Monthly Income
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="monthly_expenses"
-                    className="gap-2 text-xs sm:text-sm font-semibold shrink-0 cursor-pointer whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
-                  >
+                  </SectionTabsTrigger>
+                  <SectionTabsTrigger value="monthly_expenses">
                     <FileText className="w-4 h-4 text-red-600" />
                     6. Monthly Expenses
-                  </TabsTrigger>
-                </TabsList>
+                  </SectionTabsTrigger>
+                </SectionTabsList>
               </Tabs>
             </div>
             <Button
@@ -1964,8 +1945,12 @@ export default function ReportsHub() {
                         {accounts
                           .filter((acc) => {
                             if (!filters.searchQuery.trim()) return true;
-                            const q = filters.searchQuery.toLowerCase();
-                            return acc.name.toLowerCase().includes(q) || acc.type.toLowerCase().includes(q);
+                            return matchesSmartSearch(
+                              {
+                                textFields: [acc.name, acc.type],
+                              },
+                              filters.searchQuery
+                            );
                           })
                           .map((acc) => {
                             const accTx = rawTransactions.filter(
@@ -2152,11 +2137,12 @@ export default function ReportsHub() {
                             const bal = Number(p.current_balance) || 0;
                             if (bal === 0) return false;
                             if (!filters.searchQuery.trim()) return true;
-                            const q = filters.searchQuery.toLowerCase();
-                            return (
-                              p.name.toLowerCase().includes(q) ||
-                              (p.phone || "").toLowerCase().includes(q) ||
-                              (p.code || "").toLowerCase().includes(q)
+                            return matchesSmartSearch(
+                              {
+                                docNumbers: [p.code],
+                                textFields: [p.name, p.phone],
+                              },
+                              filters.searchQuery
                             );
                           })
                           .sort((a, b) => Math.abs(b.current_balance) - Math.abs(a.current_balance))
