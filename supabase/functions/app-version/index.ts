@@ -1,6 +1,6 @@
 import { corsHeaders } from '../_shared/cors.ts';
 
-const CURRENT_VERSION = '3.8.1'; // Update this with each deployment
+const CURRENT_VERSION = '3.8.2'; // Update this with each deployment
 
 Deno.serve(async (req) => {
   // Handle CORS preflight requests
@@ -15,6 +15,12 @@ Deno.serve(async (req) => {
       version: CURRENT_VERSION,
       timestamp: new Date().toISOString(),
       changelog: {
+        '3.8.2': [
+          'Added first-time notification permission soft-ask modal after initial policy acceptance',
+          'Updated Notifications Preferences push status to show real browser state and unblock steps',
+          'Restructured Settings -> Account into 3 sub-tabs (Admin & Sub-Users, Security & Password, Legal & Support) accessible to all agency admins',
+          'Fixed session expiry 1970 display, added This device badge, and enforced global Logout All across all devices',
+        ],
         '3.8.1': [
           'Defaulted public Umrah Cost Calculator Sharing Type to Sharing (including Reset defaults)',
           'Added Balance Direction toggle and colored summary to Opening Balance across all party forms',

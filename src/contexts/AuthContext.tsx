@@ -7,6 +7,7 @@ import { clearAllAgencyDataCache } from "@/lib/cacheManager";
 import { clearLastAppRoute } from "@/lib/lastRouteStorage";
 
 const SERVER_VALIDATION_INTERVAL_MS = 5 * 60 * 1000;
+const FOCUS_VALIDATION_COOLDOWN_MS = 15 * 1000;
 const AUTH_SAFETY_TIMEOUT_MS = 3500;
 
 interface AuthContextValue {
@@ -133,14 +134,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
-    const validateServerSessionInBackground = async () => {
+    const validateServerSessionInBackground = async (options?: { cooldownMs?: number }) => {
       if (!isMounted) return;
       if (!activeUserIdRef.current) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       if (isValidatingRef.current) return;
 
       const now = Date.now();
-      if (now - lastServerCheckRef.current < SERVER_VALIDATION_INTERVAL_MS) {
+      const cooldown = options?.cooldownMs ?? SERVER_VALIDATION_INTERVAL_MS;
+      if (now - lastServerCheckRef.current < cooldown) {
         return;
       }
 
@@ -252,9 +254,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const handleVisibilityOrFocus = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (activeUserIdRef.current) {
-        void validateServerSessionInBackground();
+        void validateServerSessionInBackground({ cooldownMs: FOCUS_VALIDATION_COOLDOWN_MS });
       }
     };
+
+    const validationInterval = window.setInterval(() => {
+      if (activeUserIdRef.current) {
+        void validateServerSessionInBackground({ cooldownMs: SERVER_VALIDATION_INTERVAL_MS });
+      }
+    }, SERVER_VALIDATION_INTERVAL_MS);
 
     window.addEventListener("focus", handleVisibilityOrFocus);
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
@@ -272,6 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
       clearTimeout(safetyTimer);
+      window.clearInterval(validationInterval);
       window.removeEventListener("focus", handleVisibilityOrFocus);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       unsubscribe();

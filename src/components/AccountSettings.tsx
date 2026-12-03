@@ -1,36 +1,41 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { Tabs } from "@/components/ui/tabs";
 import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { User, Users, Lock, Shield, Mail, FileText, ExternalLink } from "lucide-react";
+import { Users, Lock, Shield, Mail, FileText, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { usePolicyAcknowledgment } from "@/hooks/usePolicyAcknowledgment";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { SettingsTabSkeleton } from "@/components/SettingsSkeleton";
 
 // Lazy-load sub-components so they only fetch and render when active
 const AdminAccountInfo = lazy(() => import("@/components/AdminAccountInfo").then(m => ({ default: m.AdminAccountInfo })));
-const SubUserManagement = lazy(() => import("@/components/SubUserManagement").then(m => ({ default: m.SubUserManagement })));
 const ChangePasswordSection = lazy(() => import("@/components/ChangePasswordSection").then(m => ({ default: m.ChangePasswordSection })));
 
-export type AccountSubView = "admin" | "subusers" | "security" | "legal";
+export type AccountSubView = "admin-subusers" | "security" | "legal";
 
 export function AccountSettings() {
   const navigate = useNavigate();
   const { isAdmin, loading: adminLoading } = useIsAdmin();
+  const { isSubUser, isLoading: permsLoading } = useUserPermissions();
+  const roleLoading = adminLoading || permsLoading;
+  const canViewAdminTab = !roleLoading && (isAdmin || !isSubUser);
   const [subView, setSubView] = useState<AccountSubView>("security");
+  const hasInitializedTab = useRef(false);
   const { acknowledgment, currentVersions } = usePolicyAcknowledgment();
 
-  // Switch to admin default if master admin, otherwise restrict to security
   useEffect(() => {
-    if (!adminLoading) {
-      if (isAdmin) {
-        setSubView("admin");
-      } else if (subView === "admin" || subView === "subusers") {
-        setSubView("security");
-      }
+    if (roleLoading) return;
+    if (!hasInitializedTab.current) {
+      hasInitializedTab.current = true;
+      setSubView(canViewAdminTab ? "admin-subusers" : "security");
+      return;
     }
-  }, [isAdmin, adminLoading]);
+    if (!canViewAdminTab && subView === "admin-subusers") {
+      setSubView("security");
+    }
+  }, [roleLoading, canViewAdminTab, subView]);
 
   return (
     <div className="space-y-3">
@@ -38,25 +43,19 @@ export function AccountSettings() {
       <div className="sticky top-[52px] z-20 bg-background/95 backdrop-blur-md pb-2 pt-1 border-b border-border/40">
         <Tabs value={subView} onValueChange={(v) => setSubView(v as AccountSubView)} className="w-full">
           <SectionTabsList>
-            {isAdmin && (
-              <>
-                <SectionTabsTrigger value="admin" size="sm">
-                  <User className="w-3.5 h-3.5 text-primary" />
-                  Admin & Subscription
-                </SectionTabsTrigger>
-                <SectionTabsTrigger value="subusers" size="sm">
-                  <Users className="w-3.5 h-3.5 text-blue-500" />
-                  Sub-Users
-                </SectionTabsTrigger>
-              </>
+            {canViewAdminTab && (
+              <SectionTabsTrigger value="admin-subusers" size="sm">
+                <Users className="w-3.5 h-3.5 text-primary" />
+                Admin &amp; Sub-Users
+              </SectionTabsTrigger>
             )}
             <SectionTabsTrigger value="security" size="sm">
               <Lock className="w-3.5 h-3.5 text-amber-500" />
-              Security & Password
+              Security &amp; Password
             </SectionTabsTrigger>
             <SectionTabsTrigger value="legal" size="sm">
               <Shield className="w-3.5 h-3.5 text-emerald-500" />
-              Legal & Support
+              Legal &amp; Support
             </SectionTabsTrigger>
           </SectionTabsList>
         </Tabs>
@@ -65,15 +64,9 @@ export function AccountSettings() {
       {/* Sub-view Content with Suspense */}
       <div className="pt-1">
         <Suspense fallback={<SettingsTabSkeleton />}>
-          {isAdmin && subView === "admin" && (
+          {canViewAdminTab && subView === "admin-subusers" && (
             <div className="max-w-4xl mx-auto">
               <AdminAccountInfo />
-            </div>
-          )}
-
-          {isAdmin && subView === "subusers" && (
-            <div className="max-w-4xl mx-auto">
-              <SubUserManagement />
             </div>
           )}
 
