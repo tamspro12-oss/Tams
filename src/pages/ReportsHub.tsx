@@ -1316,36 +1316,60 @@ export default function ReportsHub() {
       {mainTab === "financial-reports" && (
         <div className="space-y-4">
           {/* 6 Financial Sub-Report Tabs (exact order) + Export Button */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
-            <div className="w-full sm:flex-1 overflow-x-auto no-scrollbar">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <div className="min-w-0 max-w-full overflow-x-auto no-scrollbar">
               <Tabs
                 value={financialSubReport}
                 onValueChange={(val) => handleFinancialModeChange(val as FinancialSubReport)}
-                className="w-full"
+                className="w-max max-w-full"
               >
-                <SectionTabsList>
-                  <SectionTabsTrigger value="pnl">
-                    <TrendingUp className="w-4 h-4 text-emerald-600" />
+                <SectionTabsList className="gap-1.5">
+                  <SectionTabsTrigger
+                    value="pnl"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     1. Profit &amp; Loss
                   </SectionTabsTrigger>
-                  <SectionTabsTrigger value="booking_report">
-                    <TrendingUp className="w-4 h-4 text-teal-600" />
-                    2. Booking Report (Profit)
+                  <SectionTabsTrigger
+                    value="booking_report"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <TrendingUp className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                    2. Booking Report
                   </SectionTabsTrigger>
-                  <SectionTabsTrigger value="accounts_summary">
-                    <Wallet className="w-4 h-4 text-blue-600" />
+                  <SectionTabsTrigger
+                    value="accounts_summary"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <Wallet className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                     3. Account Summary
                   </SectionTabsTrigger>
-                  <SectionTabsTrigger value="assets_dues">
-                    <Scale className="w-4 h-4 text-purple-600" />
+                  <SectionTabsTrigger
+                    value="assets_dues"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <Scale className="w-3.5 h-3.5 text-purple-600 shrink-0" />
                     4. Assets
                   </SectionTabsTrigger>
-                  <SectionTabsTrigger value="monthly_income">
-                    <Calendar className="w-4 h-4 text-teal-600" />
+                  <SectionTabsTrigger
+                    value="monthly_income"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                     5. Monthly Income
                   </SectionTabsTrigger>
-                  <SectionTabsTrigger value="monthly_expenses">
-                    <FileText className="w-4 h-4 text-red-600" />
+                  <SectionTabsTrigger
+                    value="monthly_expenses"
+                    size="sm"
+                    className="px-2.5 py-1.5 min-h-[32px] gap-1.5 text-xs"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     6. Monthly Expenses
                   </SectionTabsTrigger>
                 </SectionTabsList>
@@ -1355,9 +1379,9 @@ export default function ReportsHub() {
               variant="outline"
               size="sm"
               onClick={() => setExportDialogOpen(true)}
-              className="w-full sm:w-auto h-10 px-3 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0"
+              className="ml-auto h-8 px-2.5 text-xs gap-1.5 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-rose-600 cursor-pointer shadow-xs shrink-0"
             >
-              <FileText className="w-3.5 h-3.5 text-rose-600" />
+              <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>Export</span>
             </Button>
           </div>
