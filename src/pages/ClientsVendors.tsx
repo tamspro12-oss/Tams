@@ -24,7 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import {
   Plus,
   Search,
@@ -42,7 +43,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CopyValue } from "@/components/ui/CopyValue";
-import { cleanPastedSearch } from "@/lib/searchUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { useAgencyBanks, AgencyBank } from "@/hooks/useAgencyBanks";
 import { AddBankDialog } from "@/components/banks/AddBankDialog";
 import { useAccounts } from "@/hooks/useUnifiedTransactions";
@@ -168,15 +169,15 @@ export default function ClientsVendors() {
 
   // Filtered banks by search query
   const filteredBanks = useMemo(() => {
-    const q = bankSearchQuery.trim().toLowerCase();
-    if (!q) return banksWithBalance;
-    return banksWithBalance.filter((b) => {
-      const name = (b.bank_name || "").toLowerCase();
-      const title = (b.account_title || "").toLowerCase();
-      const accNo = (b.account_number || "").toLowerCase();
-      const branch = (b.branch_name || "").toLowerCase();
-      return name.includes(q) || title.includes(q) || accNo.includes(q) || branch.includes(q);
-    });
+    if (!bankSearchQuery.trim()) return banksWithBalance;
+    return banksWithBalance.filter((b) =>
+      matchesSmartSearch(
+        {
+          textFields: [b.bank_name, b.account_title, b.account_number, b.branch_name],
+        },
+        bankSearchQuery
+      )
+    );
   }, [banksWithBalance, bankSearchQuery]);
 
   const totalBankBalance = useMemo(() => {
@@ -431,16 +432,22 @@ export default function ClientsVendors() {
 
       // Search live-filters by party code, name, phone, whatsapp, passport, email, city and address
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = p.name ? p.name.toLowerCase().includes(q) : false;
-        const matchesCode = p.code ? p.code.toLowerCase().includes(q) : false;
-        const matchesPhone = p.phone ? p.phone.toLowerCase().includes(q) : false;
-        const matchesWhatsapp = (p as any).whatsapp ? String((p as any).whatsapp).toLowerCase().includes(q) : false;
-        const matchesPassport = (p as any).passport ? String((p as any).passport).toLowerCase().includes(q) : false;
-        const matchesEmail = p.email ? p.email.toLowerCase().includes(q) : false;
-        const matchesCity = p.city ? p.city.toLowerCase().includes(q) : false;
-        const matchesAddress = p.address ? p.address.toLowerCase().includes(q) : false;
-        if (!matchesName && !matchesCode && !matchesPhone && !matchesWhatsapp && !matchesPassport && !matchesEmail && !matchesCity && !matchesAddress) {
+        const matches = matchesSmartSearch(
+          {
+            docNumbers: [p.code],
+            textFields: [
+              p.name,
+              p.phone,
+              (p as any).whatsapp,
+              (p as any).passport,
+              p.email,
+              p.city,
+              p.address,
+            ],
+          },
+          searchQuery
+        );
+        if (!matches) {
           return false;
         }
       }
@@ -719,20 +726,14 @@ export default function ClientsVendors() {
         }}
         className="w-full"
       >
-        <TabsList className="mb-3 w-full md:w-auto justify-start overflow-x-auto max-w-full bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-none border border-slate-200 dark:border-slate-700">
-          <TabsTrigger
-            value="parties"
-            className="text-xs font-semibold px-4 py-1.5 flex items-center gap-1.5 rounded-none data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900"
-          >
+        <SectionTabsList className="mb-3">
+          <SectionTabsTrigger value="parties">
             <Users className="w-3.5 h-3.5" /> Parties
-          </TabsTrigger>
-          <TabsTrigger
-            value="banks"
-            className="text-xs font-semibold px-4 py-1.5 flex items-center gap-1.5 rounded-none data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900"
-          >
+          </SectionTabsTrigger>
+          <SectionTabsTrigger value="banks">
             <Building2 className="w-3.5 h-3.5" /> Banks
-          </TabsTrigger>
-        </TabsList>
+          </SectionTabsTrigger>
+        </SectionTabsList>
 
         <TabsContent value="parties" className="mt-0 space-y-4">
           {/* Top Totals Bar */}

@@ -1,5 +1,6 @@
 import { getInvoiceOverdueInfo } from "@/lib/overdueUtils";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
+import { matchesSmartSearch, stripAgencyCodeSegment } from "@/lib/searchUtils";
 import type { StatementRow } from "@/lib/reportPdfGenerator";
 
 export interface AccountStatementLedgerRow extends StatementRow {
@@ -423,7 +424,7 @@ export function normalizeAccountStatementRow(
     is_void: Boolean(r.is_void),
     search_text:
       r.search_text ||
-      [r.voucher_no, descVal, clientParty.resolvedName, vendorParty.resolvedName, r.service]
+      [stripAgencyCodeSegment(descVal), clientParty.resolvedName, vendorParty.resolvedName, r.service]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
@@ -517,13 +518,12 @@ export function buildAccountStatementRows({
       payment_status: rawStatus || (isUnpaid ? "unpaid" : "paid"),
       is_void: voided,
       search_text: [
-        voucherNo,
         inv.pnr,
         inv.ticket_no,
         displayPartyName,
         ...candidateClientNames,
         vendorParty.resolvedName,
-        description,
+        stripAgencyCodeSegment(description),
       ]
         .filter(Boolean)
         .join(" ")
@@ -586,7 +586,7 @@ export function buildAccountStatementRows({
         overdue_status: "Current",
         is_unpaid: false,
         is_void: Boolean(t.is_void),
-        search_text: [voucherNo, t.notes, t.category, txParty.resolvedName, description]
+        search_text: [t.notes, t.category, txParty.resolvedName, stripAgencyCodeSegment(description)]
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
@@ -614,7 +614,7 @@ export function buildAccountStatementRows({
       overdue_status: "Current",
       is_unpaid: false,
       is_void: false,
-      search_text: [voucherNo, e.expense_type, e.notes, description]
+      search_text: [e.expense_type, e.notes, stripAgencyCodeSegment(description)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
@@ -649,7 +649,7 @@ export function buildAccountStatementRows({
       overdue_status: "Current",
       is_unpaid: false,
       is_void: false,
-      search_text: [voucherNo, r.reason, refParty.resolvedName, description]
+      search_text: [r.reason, refParty.resolvedName, stripAgencyCodeSegment(description)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase(),
@@ -855,10 +855,14 @@ export function filterAccountStatementRows(
 
     // 7. Search query
     if (searchQuery) {
-      const haystack =
-        r.search_text ||
-        `${r.voucher_no || ""} ${r.description || ""} ${r.party_name || ""}`.toLowerCase();
-      if (!haystack.includes(searchQuery)) return false;
+      const matched = matchesSmartSearch(
+        {
+          docNumbers: [r.voucher_no],
+          textFields: [r.search_text || `${r.description || ""} ${r.party_name || ""}`],
+        },
+        criteria.searchQuery || ""
+      );
+      if (!matched) return false;
     }
 
     return true;

@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams, Navigate } from "react-router-dom";
 import { SeoHead } from "@/components/SeoHead";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs } from "@/components/ui/tabs";
+import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
 import { User, Palette, Mail, HardDrive, BookOpen } from "lucide-react";
 import { SettingsTabSkeleton } from "@/components/SettingsSkeleton";
 
@@ -69,52 +70,37 @@ export default function SettingsHub() {
       {/* Main Top Settings Navigation Bar with 5 Prominent Buttons */}
       <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md pb-2 pt-0.5 border-b border-border/50">
         <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="w-full justify-start overflow-x-auto h-11 p-1 bg-muted/60 border rounded-xl gap-1 shadow-xs">
+          <SectionTabsList>
             {/* 1. Account */}
-            <TabsTrigger
-              value="account"
-              className="gap-2 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="account">
               <User className="w-4 h-4" />
               <span>Account</span>
-            </TabsTrigger>
+            </SectionTabsTrigger>
 
             {/* 2. Branding (formerly Agency Branding / General & Branding) */}
-            <TabsTrigger
-              value="branding"
-              className="gap-2 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="branding">
               <Palette className="w-4 h-4" />
               <span>Branding</span>
-            </TabsTrigger>
+            </SectionTabsTrigger>
 
             {/* 3. Email (Agency's own Gmail + App Password) */}
-            <TabsTrigger
-              value="email-integration"
-              className="gap-2 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="email-integration">
               <Mail className="w-4 h-4" />
               <span>Email</span>
-            </TabsTrigger>
+            </SectionTabsTrigger>
 
             {/* 4. Storage & Backup */}
-            <TabsTrigger
-              value="storage"
-              className="gap-2 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="storage">
               <HardDrive className="w-4 h-4" />
               <span>Storage & Backup</span>
-            </TabsTrigger>
+            </SectionTabsTrigger>
 
             {/* 5. User Manual */}
-            <TabsTrigger
-              value="manual"
-              className="gap-2 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm transition-all shrink-0"
-            >
+            <SectionTabsTrigger value="manual">
               <BookOpen className="w-4 h-4" />
               <span>User Manual</span>
-            </TabsTrigger>
-          </TabsList>
+            </SectionTabsTrigger>
+          </SectionTabsList>
         </Tabs>
       </div>
 

@@ -903,6 +903,18 @@ div[aria-live="assertive"]:not([role="dialog"]) {
   pointer-events: auto !important;
 }
 
+/* Scoped rounded corners for SectionTabs only (global border-radius: 0 remains intact everywhere else) */
+.tams-nav-tab-list {
+  border-radius: 10px !important;
+}
+.tams-nav-tab-btn {
+  border-radius: 8px !important;
+}
+.tams-nav-tab-badge {
+  border-radius: 9999px !important;
+}
+
+
 
 
 

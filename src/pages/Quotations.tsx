@@ -61,7 +61,7 @@ import {
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 import { cn } from "@/lib/utils";
 import { CopyValue } from "@/components/ui/CopyValue";
-import { cleanPastedSearch } from "@/lib/searchUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import {
   SERVICE_TYPE_OPTIONS,
   getServiceDisplayLabel,
@@ -204,12 +204,14 @@ export default function Quotations() {
       }
 
       if (search.trim()) {
-        const s = search.toLowerCase();
-        const matchNumber = q.quotation_number?.toLowerCase().includes(s);
-        const matchClient = q.client_name?.toLowerCase().includes(s);
-        const matchTitle = (q.title || "").toLowerCase().includes(s);
-        const matchPhone = (q.client_phone || "").includes(s);
-        if (!matchNumber && !matchClient && !matchTitle && !matchPhone) return false;
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [q.quotation_number],
+            textFields: [q.client_name, q.title, q.client_phone],
+          },
+          search
+        );
+        if (!matched) return false;
       }
 
       return true;

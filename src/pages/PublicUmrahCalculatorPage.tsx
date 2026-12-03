@@ -14,7 +14,7 @@ import { PRODUCTION_APP_ORIGIN } from "@/lib/authRedirect";
 type RoomType = "sharing" | "quint" | "quad" | "triple" | "double";
 
 const DEFAULT_SAR_RATE = "76";
-const DEFAULT_ROOM_TYPE: RoomType = "quad";
+export const DEFAULT_SHARING_TYPE: RoomType = "sharing";
 
 const SHARING_TYPE_LABELS: Record<RoomType, string> = {
   sharing: "Sharing",
@@ -86,7 +86,7 @@ function formatNumber(n: number): string {
 
 function PublicUmrahCalculatorContent() {
   const [sarRate, setSarRate] = useState(DEFAULT_SAR_RATE);
-  const [roomType, setRoomType] = useState<RoomType>(DEFAULT_ROOM_TYPE);
+  const [roomType, setRoomType] = useState<RoomType>(DEFAULT_SHARING_TYPE);
   const [makkahNights, setMakkahNights] = useState("0");
   const [makkahRateSar, setMakkahRateSar] = useState("0");
   const [madinahNights, setMadinahNights] = useState("0");
@@ -147,7 +147,7 @@ function PublicUmrahCalculatorContent() {
 
   const handleReset = () => {
     setSarRate(DEFAULT_SAR_RATE);
-    setRoomType(DEFAULT_ROOM_TYPE);
+    setRoomType(DEFAULT_SHARING_TYPE);
     setMakkahNights("0");
     setMakkahRateSar("0");
     setMadinahNights("0");
