@@ -41,6 +41,7 @@ import { openPaymentVoucher } from "@/lib/openPaymentVoucher";
 import { normalizeVoucherDirection } from "@/lib/paymentVoucherHelpers";
 import { DatePresetFilter, type DatePresetFilterValue } from "@/components/leads-quotes/DatePresetFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
+import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { NewReminderDialog } from "@/components/NewReminderDialog";
 import { CopyValue } from "@/components/ui/CopyValue";
 import { Switch } from "@/components/ui/switch";
@@ -136,24 +137,21 @@ export default function NotificationsHub() {
 
       // 4. Search query: title, client, invoice no, PNR, ticket no
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesTitle = item.title.toLowerCase().includes(q);
-        const matchesDesc = item.description.toLowerCase().includes(q);
-        const matchesClient = item.clientName ? item.clientName.toLowerCase().includes(q) : false;
-        const matchesVendor = item.vendorName ? item.vendorName.toLowerCase().includes(q) : false;
-        const matchesInvoice = item.invoiceNo ? item.invoiceNo.toLowerCase().includes(q) : false;
-        const matchesPnr = item.pnr ? item.pnr.toLowerCase().includes(q) : false;
-        const matchesTicket = item.ticketNo ? item.ticketNo.toLowerCase().includes(q) : false;
-
-        if (
-          !matchesTitle &&
-          !matchesDesc &&
-          !matchesClient &&
-          !matchesVendor &&
-          !matchesInvoice &&
-          !matchesPnr &&
-          !matchesTicket
-        ) {
+        const matched = matchesSmartSearch(
+          {
+            docNumbers: [item.invoiceNo],
+            textFields: [
+              item.title,
+              item.description,
+              item.clientName,
+              item.vendorName,
+              item.pnr,
+              item.ticketNo,
+            ],
+          },
+          searchQuery
+        );
+        if (!matched) {
           return false;
         }
       }
@@ -340,6 +338,13 @@ export default function NotificationsHub() {
               placeholder="Search by title, client, invoice no, PNR, or ticket no..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData("text");
+                if (pasted) {
+                  e.preventDefault();
+                  setSearchQuery(cleanPastedSearch(pasted));
+                }
+              }}
               className="h-11 md:h-8 pl-8 text-base md:text-xs bg-white dark:bg-slate-950"
             />
           </div>

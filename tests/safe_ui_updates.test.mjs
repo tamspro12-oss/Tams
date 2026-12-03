@@ -282,3 +282,22 @@ test("Change 4: matchesSmartSearch, filterAccountStatementRows, and filterPartyL
   assert.equal(filterPartyLedgerRows(ledger, { referenceSearch: "4" }).rowsNewestFirst.length, 1);
   assert.equal(filterPartyLedgerRows(ledger, { referenceSearch: "1" }).rowsNewestFirst.length, 0);
 });
+
+test("Phase 2 surface scan: NotificationsHub, SearchableSelect, and version 3.8.1 sync", () => {
+  const notifSrc = readSrc("src/pages/NotificationsHub.tsx");
+  assert.match(notifSrc, /matchesSmartSearch/);
+  assert.match(notifSrc, /cleanPastedSearch/);
+
+  const selectSrc = readSrc("src/components/ui/SearchableSelect.tsx");
+  assert.match(selectSrc, /matchesSmartSearch/);
+
+  const pkg = JSON.parse(readSrc("package.json"));
+  assert.equal(pkg.version, "3.8.1");
+
+  const vmSrc = readSrc("src/lib/versionManager.ts");
+  assert.match(vmSrc, /"3\.8\.1":/);
+
+  const edgeSrc = readSrc("supabase/functions/app-version/index.ts");
+  assert.match(edgeSrc, /CURRENT_VERSION = '3\.8\.1'/);
+});
+
