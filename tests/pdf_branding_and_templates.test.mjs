@@ -384,6 +384,8 @@ test("Invoice PDF removes Payment Terms & Conditions completely and uses agency 
 
   assertNoTamsProBranding(textA, "Booking Invoice PDF");
   assert.match(textA, /Al-Noor Travels/);
+  assert.match(textA, /\nINVOICE\n/);
+  assert.equal(/TAX & SALES INVOICE/i.test(textA), false);
   assert.match(textA, /sales@alnoor\.pk/);
   assert.match(textA, /\+92 300 1112233/);
   assert.match(textA, /Suite 4, Blue Area, Islamabad/);
@@ -452,12 +454,14 @@ test("Booking Confirmation PDF (Return, Group 6 pax & Group 25 pax) matches PIA 
   assertNoTamsProBranding(textA, "Booking Confirmation Agency A");
   assert.match(textA, /ELECTRONIC TICKET/);
   assert.match(textA, /PNR:\s*PKR786/);
-  assert.match(textA, /AL-NOOR TRAVELS/);
-  assert.match(textA, /TRAVELER \/ CONTACT/);
+  assert.equal(/AL-NOOR TRAVELS/.test(textA), false);
+  assert.match(textA, /Al-Noor Travels/);
+  assert.match(
+    textA,
+    /TRAVELER \/ CONTACT[\s\S]*BOOKING REFERENCE[\s\S]*AGENCY[\s\S]*Al-Noor Travels[\s\S]*ISSUE DATE[\s\S]*SERVICE TYPE/
+  );
+  assert.equal(/0\.\s+841\.8[89]\S*\s+595\.2[78]\S*\s+-7\.0[89]\S*\s+re/.test(docA.output()), false);
   assert.match(textA, /Tariq Mahmood/);
-  assert.match(textA, /BOOKING REFERENCE/);
-  assert.match(textA, /ISSUE DATE/);
-  assert.match(textA, /SERVICE TYPE/);
 
   // Forbidden legacy info box items & terms must not appear
   assert.equal(/Invoice #/i.test(textA), false);
@@ -512,7 +516,7 @@ test("Booking Confirmation PDF (Return, Group 6 pax & Group 25 pax) matches PIA 
   assert.ok(docGroup25.getNumberOfPages() >= 2, "25 passengers must span multiple pages");
   const groupText = extractPdfText(docGroup25);
   assertNoTamsProBranding(groupText, "Group 25 Booking Confirmation");
-  assert.match(groupText, /SKYLINE WINGS/);
+  assert.match(groupText, /Skyline Wings/);
   assert.match(groupText, /\nSAUDIA\n/);
   assert.equal(/Saudi Arabian Airlines/i.test(groupText), false);
   assert.match(groupText, /Thank you for choosing Skyline Wings\. Have a safe journey!/);
@@ -939,7 +943,7 @@ test("Voucher and Financial Report PDFs use agency branding with zero TAMS Pro l
   );
   const legacyText = extractPdfText(legacyRes.doc);
   assertNoTamsProBranding(legacyText, "Legacy bookingPdfGenerator PDF");
-  assert.match(legacyText, /SKYLINE WINGS/);
+  assert.match(legacyText, /Skyline Wings/);
   assert.match(legacyText, /ELECTRONIC TICKET/);
   assert.match(legacyText, /LEG778/);
   assert.match(legacyText, /\nPIA\n/);

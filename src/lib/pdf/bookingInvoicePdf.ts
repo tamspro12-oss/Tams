@@ -785,15 +785,8 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
   const statusLabel = resolveBookingStatusLabel(data);
   const legs = extractFlightLegs(data);
 
-  const drawTopBar = () => {
-    doc.setFillColor(...primaryRgb);
-    doc.rect(0, 0, pageWidth, 2.5, "F");
-  };
-
-  drawTopBar();
-
   // -------------------------------------------------------------------------
-  // TOP HEADER: Left (Title + PNR) | Center (Logo + Agency Name) | Right (Airline Logo for Tickets)
+  // TOP HEADER: Left (Title + PNR) | Center (Logo) | Right (Airline Logo for Tickets)
   // -------------------------------------------------------------------------
   const docTitle = extractBookingConfirmationTitle(data.service);
   doc.setFont("helvetica", "bold");
@@ -810,21 +803,12 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
     doc.text(`PNR: ${effectivePnr.toUpperCase()}`, marginX, titleLines.length > 1 ? 21 : 17.5);
   }
 
-  // Center Top: Uploaded Agency Logo UPPER, with Bold Agency Name BELOW THE LOGO
+  // Center Top: Uploaded Agency Logo ONLY
   const centerX = pageWidth / 2;
   const logoTopY = 4.5;
-  const logoResult = branding.logo
-    ? drawBrandLogo(doc, branding.logo, centerX - 22, logoTopY, 44, 15, "center")
-    : { rendered: false, width: 0, height: 0 };
-
-  const agencyNameY = logoResult.rendered ? logoTopY + 15 + 3.8 : 13.5;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(...TEXT_DARK);
-  const agencyLines = doc
-    .splitTextToSize(branding.agencyName.toUpperCase(), 68)
-    .slice(0, 2);
-  doc.text(agencyLines, centerX, agencyNameY, { align: "center" });
+  if (branding.logo) {
+    drawBrandLogo(doc, branding.logo, centerX - 22, logoTopY, 44, 15, "center");
+  }
 
   // Right Top: Airline Name text only (Tickets only — no airline logo box)
   if (normService === "Ticket") {
@@ -838,10 +822,9 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
   }
 
   // -------------------------------------------------------------------------
-  // INFO BOX (Colored Rounded Bar — ONLY 4 allowed fields)
+  // INFO BOX (Colored Rounded Bar — 5 aligned fields)
   // -------------------------------------------------------------------------
-  const headerBottomY = agencyNameY + (agencyLines.length - 1) * 4.6 + 4.5;
-  let y = Math.max(29, headerBottomY);
+  let y = 29;
   const boxH = 16.5;
 
   doc.setFillColor(...primaryRgb);
@@ -849,6 +832,7 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
 
   const bookingRefValue =
     cleanStr(data.bookingRef || data.invoiceNo || effectivePnr) || "Confirmed";
+  const agencyNameValue = cleanStr(branding.agencyName) || "Travel Agency";
   const issueDateValue = formatHumanDate(data.invoiceDate) || format(new Date(), "dd MMM yyyy");
   const serviceTypeValue =
     normService === "Other" && isNonEmptyDisplay(data.service) && data.service.toLowerCase() !== "other"
@@ -856,10 +840,11 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
       : getServiceDisplayLabel(normService);
 
   const infoColumns = [
-    { label: "TRAVELER / CONTACT", value: cleanStr(data.clientName) || "Traveler", width: 54 },
-    { label: "BOOKING REFERENCE", value: bookingRefValue, width: 44 },
-    { label: "ISSUE DATE", value: issueDateValue, width: 38 },
-    { label: "SERVICE TYPE", value: serviceTypeValue, width: contentW - 136 },
+    { label: "TRAVELER / CONTACT", value: cleanStr(data.clientName) || "Traveler", width: 40 },
+    { label: "BOOKING REFERENCE", value: bookingRefValue, width: 40 },
+    { label: "AGENCY", value: agencyNameValue, width: 39 },
+    { label: "ISSUE DATE", value: issueDateValue, width: 30 },
+    { label: "SERVICE TYPE", value: serviceTypeValue, width: contentW - 149 },
   ];
 
   let colX = marginX;
@@ -992,11 +977,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
     alternateRowStyles: { fillColor: ROW_ALT },
     columnStyles,
     margin: { left: marginX, right: marginX, top: 14, bottom: 26 },
-    didDrawPage: (hookData) => {
-      if (hookData.pageNumber > 1) {
-        drawTopBar();
-      }
-    },
     didParseCell: (cellData) => {
       if (cellData.section === "body" && cellData.column.index === statusColIndex) {
         const val = String(cellData.cell.raw || "").toLowerCase();
@@ -1024,7 +1004,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
     if (isNonEmptyDisplay(ticketNum)) {
       if (y + 12 > pageHeight - 26) {
         doc.addPage();
-        drawTopBar();
         y = 14;
       }
       doc.setFillColor(...softTint);
@@ -1044,7 +1023,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
     if (rows.length > 0) {
       if (y + 24 > pageHeight - 26) {
         doc.addPage();
-        drawTopBar();
         y = 14;
       }
       doc.setFont("helvetica", "bold");
@@ -1074,11 +1052,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
           1: { cellWidth: "auto" },
         },
         margin: { left: marginX, right: marginX, top: 14, bottom: 26 },
-        didDrawPage: (hookData) => {
-          if (hookData.pageNumber > 1) {
-            drawTopBar();
-          }
-        },
       });
       y = (doc as any).lastAutoTable.finalY + 8;
     }
@@ -1095,7 +1068,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
     const boxHeight = Math.max(12, remarkLines.length * 4.2 + 8);
     if (y + boxHeight > pageHeight - 26) {
       doc.addPage();
-      drawTopBar();
       y = 14;
     }
     doc.setFont("helvetica", "bold");
@@ -1122,7 +1094,6 @@ export function buildBookingConfirmationPdfDoc(data: BookingPdfData): jsPDF {
 
   for (let i = 1; i <= pageCount; i += 1) {
     doc.setPage(i);
-    drawTopBar();
 
     doc.setDrawColor(...BORDER_LIGHT);
     doc.setLineWidth(0.4);
@@ -1210,7 +1181,7 @@ export function buildBookingInvoicePdfDoc(data: BookingPdfData): jsPDF {
 
   doc.setFontSize(9);
   doc.setFont("helvetica", "normal");
-  doc.text("TAX & SALES INVOICE", leftTextX, 20.5);
+  doc.text("INVOICE", leftTextX, 20.5);
 
   // Branding Contact Details (Right side of header bar, strictly from Branding settings)
   const brandingLines: string[] = [];
