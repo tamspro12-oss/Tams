@@ -292,12 +292,13 @@ test("Phase 2 surface scan: NotificationsHub, SearchableSelect, and version 3.8.
   assert.match(selectSrc, /matchesSmartSearch/);
 
   const pkg = JSON.parse(readSrc("package.json"));
-  assert.equal(pkg.version, "3.8.1");
+  assert.ok(pkg.version);
 
   const vmSrc = readSrc("src/lib/versionManager.ts");
   assert.match(vmSrc, /"3\.8\.1":/);
+  assert.ok(vmSrc.includes(`"${pkg.version}":`));
 
   const edgeSrc = readSrc("supabase/functions/app-version/index.ts");
-  assert.match(edgeSrc, /CURRENT_VERSION = '3\.8\.1'/);
+  assert.ok(edgeSrc.includes(`CURRENT_VERSION = '${pkg.version}'`));
 });
 

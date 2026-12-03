@@ -1,7 +1,7 @@
 /* global __APP_VERSION__, __APP_BUILD_ID__ */
 // Version control and update management
 const CURRENT_VERSION =
-  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.1";
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.2";
 const CURRENT_BUILD_ID =
   typeof __APP_BUILD_ID__ !== "undefined" ? __APP_BUILD_ID__ : "dev";
 
@@ -26,6 +26,12 @@ export interface RemoteVersionManifest {
 }
 
 export const VERSION_CHANGELOG = {
+  "3.8.2": [
+    "Added first-time notification permission soft-ask modal after initial policy acceptance",
+    "Updated Notifications Preferences push status to show real browser state and unblock steps",
+    "Restructured Settings -> Account into 3 sub-tabs (Admin & Sub-Users, Security & Password, Legal & Support) accessible to all agency admins",
+    "Fixed session expiry 1970 display, added This device badge, and enforced global Logout All across all devices",
+  ],
   "3.8.1": [
     "Defaulted public Umrah Cost Calculator Sharing Type to Sharing (including Reset defaults)",
     "Added Balance Direction toggle and colored summary to Opening Balance across all party forms",

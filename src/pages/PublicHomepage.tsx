@@ -152,7 +152,7 @@ function HomepageContent() {
         name: "TAMS Pro",
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web, Windows, macOS, Android, iOS",
-        softwareVersion: "3.8.1",
+        softwareVersion: "3.8.2",
         inLanguage: ["en-PK", "ur"],
         areaServed: "PK",
         url: PRODUCTION_APP_ORIGIN,

@@ -325,8 +325,8 @@ export async function syncPushEnabledToPreferences(
   ]);
   const rowPrefs =
     cachedRow?.alert_preferences &&
-    typeof cachedRow.alert_preferences === "object" &&
-    !Array.isArray(cachedRow.alert_preferences)
+      typeof cachedRow.alert_preferences === "object" &&
+      !Array.isArray(cachedRow.alert_preferences)
       ? (cachedRow.alert_preferences as Partial<AlertPreferences>)
       : {};
 
