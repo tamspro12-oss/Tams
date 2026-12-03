@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { SeoHead } from "@/components/SeoHead";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useReminders } from "@/hooks/useReminders";
+import {
+  getAsyncPushStatus,
+  getCurrentPushStatus,
+  requestPushNotificationAccess,
+  type PushPermissionInfo,
+} from "@/lib/pushNotifications";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -106,6 +112,27 @@ export default function NotificationsHub() {
   });
 
   const [isAddReminderOpen, setIsAddReminderOpen] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushPermissionInfo>(() => getCurrentPushStatus());
+  const [requestingPush, setRequestingPush] = useState(false);
+
+  const refreshPushStatus = useCallback(async () => {
+    const next = await getAsyncPushStatus();
+    setPushStatus(next);
+  }, []);
+
+  useEffect(() => {
+    void refreshPushStatus();
+    const handleFocusOrVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refreshPushStatus();
+    };
+    window.addEventListener("focus", handleFocusOrVisibility);
+    document.addEventListener("visibilitychange", handleFocusOrVisibility);
+    return () => {
+      window.removeEventListener("focus", handleFocusOrVisibility);
+      document.removeEventListener("visibilitychange", handleFocusOrVisibility);
+    };
+  }, [refreshPushStatus]);
 
   const handleTabChange = useCallback(
     (val: NotificationTab) => {
@@ -976,32 +1003,82 @@ export default function NotificationsHub() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/15">
-                  <div className="pr-2">
-                    <p className="font-semibold text-xs text-foreground">Browser Push Notifications</p>
-                    <p className="text-[11px] text-muted-foreground">Receive background notifications on this device</p>
+                <div className="flex flex-col gap-2 p-2.5 rounded-lg border bg-muted/15">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="pr-2 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-semibold text-xs text-foreground">Browser Push Notifications</p>
+                        {pushStatus.state === "enabled" && (
+                          <Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0 h-4">
+                            Enabled
+                          </Badge>
+                        )}
+                        {pushStatus.state === "not_enabled" && (
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
+                            Not enabled
+                          </Badge>
+                        )}
+                        {pushStatus.state === "blocked" && (
+                          <Badge variant="destructive" className="text-[10px] px-1.5 py-0 h-4">
+                            {pushStatus.statusLabel}
+                          </Badge>
+                        )}
+                        {(pushStatus.state === "ios_install_required" || pushStatus.state === "unsupported") && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">
+                            {pushStatus.statusLabel}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Receive background notifications on this device
+                      </p>
+                    </div>
+                    {pushStatus.state === "enabled" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled
+                        className="h-7 text-xs px-2.5 shrink-0 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 opacity-100"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" />
+                        Enabled
+                      </Button>
+                    ) : pushStatus.state === "not_enabled" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={requestingPush}
+                        onClick={async () => {
+                          setRequestingPush(true);
+                          try {
+                            const result = await requestPushNotificationAccess(() => {
+                              savePreferences({ pushEnabled: true });
+                            });
+                            await refreshPushStatus();
+                            if (result.granted) {
+                              toast.success(result.message);
+                            } else if (result.state === "blocked") {
+                              toast.error(result.message);
+                            } else if (result.message) {
+                              toast.info(result.message);
+                            }
+                          } finally {
+                            setRequestingPush(false);
+                          }
+                        }}
+                        className="h-7 text-xs px-2.5 shrink-0"
+                      >
+                        {requestingPush ? "Requesting..." : "Request Access"}
+                      </Button>
+                    ) : null}
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={async () => {
-                      if ("Notification" in window) {
-                        const perm = await Notification.requestPermission();
-                        if (perm === "granted") {
-                          savePreferences({ pushEnabled: true });
-                          toast.success("Browser notifications enabled");
-                        } else {
-                          toast.error("Notification permission was denied");
-                        }
-                      } else {
-                        toast.error("Notifications not supported on this browser");
-                      }
-                    }}
-                    className="h-7 text-xs px-2.5"
-                  >
-                    {preferences.pushEnabled ? "Enabled" : "Request Access"}
-                  </Button>
+                  {pushStatus.helperMessage ? (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed bg-background/70 border rounded-md px-2.5 py-1.5">
+                      {pushStatus.helperMessage}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>

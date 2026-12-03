@@ -62,6 +62,7 @@ Deno.serve(async (req) => {
     }
 
     // Basic validation: ensure JWT has a `sub` claim before calling auth API
+    let currentSessionId: string | null = null;
     try {
       const payloadPart = token.split('.')[1];
       const payloadJson = atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/'));
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
           { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
+      currentSessionId = typeof payload.session_id === 'string' && payload.session_id ? payload.session_id : null;
     } catch (e) {
       console.error('Auth error: Invalid JWT format', e);
       return new Response(
@@ -106,7 +108,7 @@ Deno.serve(async (req) => {
       if (error) throw error;
 
       return new Response(
-        JSON.stringify({ sessions: sessions || [] }),
+        JSON.stringify({ sessions: sessions || [], currentSessionId }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }

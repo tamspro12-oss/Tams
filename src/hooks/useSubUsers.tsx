@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 
@@ -32,16 +33,19 @@ export interface SubUser {
 
 export function useSubUsers() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const { data: subUsers, isLoading } = useQuery({
-    queryKey: ["sub-users"],
+    queryKey: ["sub-users", user?.id ?? "anonymous"],
+    enabled: !!user?.id,
     queryFn: async () => {
       const { data, error } = await supabase.functions.invoke("manage-sub-users", {
         body: { action: "list" },
       });
 
       if (error) throw error;
-      return data.sub_users as SubUser[];
+      const rows = (data?.sub_users || []) as SubUser[];
+      return user?.id ? rows.filter((row) => row.main_user_id === user.id) : rows;
     },
   });
 

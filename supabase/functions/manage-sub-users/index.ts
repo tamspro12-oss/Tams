@@ -89,18 +89,16 @@ Deno.serve(async (req) => {
 
     switch (action) {
       case 'list': {
-        // Use service role for Super Admin to bypass RLS and see all agencies
+        // Use service role for Super Admin to bypass RLS, still scoped to own account's sub-users
         const queryClient = isSuperAdmin ? supabaseAdmin : supabaseClient;
-        
-        let query = queryClient.from('sub_users').select(`
+
+        const query = queryClient
+          .from('sub_users')
+          .select(`
           *,
           agencies(name)
-        `);
-
-        // Only filter by main_user_id for non-Super Admin users
-        if (!isSuperAdmin) {
-          query = query.eq('main_user_id', user.id);
-        }
+        `)
+          .eq('main_user_id', user.id);
 
         const { data: subUsers, error } = await query.order('created_at', { ascending: false });
 
