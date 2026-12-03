@@ -486,7 +486,7 @@ export function NewReminderDialog({
                       {linkTo === "query" &&
                         queriesList.map((q: any) => (
                           <SelectItem key={q.id} value={q.id}>
-                            {q.name} ({q.travel_type || "Trip"})
+                            {q.client_name || q.contact_number || "Client"}
                           </SelectItem>
                         ))}
                       {linkTo === "quote" &&
@@ -548,8 +548,8 @@ export function NewReminderDialog({
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
                   <SelectItem value="daily">Daily</SelectItem>
-                  <SelectItem value="weekly">Weekly</SelectItem>
-                  <SelectItem value="monthly">Monthly</SelectItem>
+                  <SelectItem value="weekly" disabled>Weekly (Coming soon)</SelectItem>
+                  <SelectItem value="monthly" disabled>Monthly (Coming soon)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -564,9 +564,9 @@ export function NewReminderDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="at_time">At time</SelectItem>
-                  <SelectItem value="15min">15 minutes</SelectItem>
-                  <SelectItem value="1hour">1 hour</SelectItem>
-                  <SelectItem value="1day">1 day</SelectItem>
+                  <SelectItem value="15min" disabled>15 minutes (Coming soon)</SelectItem>
+                  <SelectItem value="1hour" disabled>1 hour (Coming soon)</SelectItem>
+                  <SelectItem value="1day" disabled>1 day (Coming soon)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

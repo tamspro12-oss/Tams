@@ -11,6 +11,7 @@ import { generateInvoicePDF } from "@/lib/invoiceGenerator";
 import { openPdfInNewTab } from "@/lib/pdf/openPdfInNewTab";
 import { useAgency } from "@/hooks/useAgency";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
+import { sanitizeOrFilterValue } from "@/lib/postgrestFilter";
 import { InvoicePreviewDialog } from "./InvoicePreviewDialog";
 
 interface InvoiceDialogProps {
@@ -81,19 +82,21 @@ export function InvoiceDialog({ open, onOpenChange, preSelectedClient }: Invoice
   }, [open, preSelectedClient, agency]);
 
   const { data: clients = [], isLoading } = useQuery({
-    queryKey: ["invoice-clients", searchQuery],
+    queryKey: ["invoice-clients", agency?.id, searchQuery],
     queryFn: async () => {
-      if (!searchQuery.trim()) return [];
+      const safeQuery = sanitizeOrFilterValue(searchQuery);
+      if (!safeQuery || !agency?.id) return [];
 
       const { data } = await supabase
         .from("clients")
         .select("*")
-        .or(`name.ilike.%${searchQuery}%,passport_number.ilike.%${searchQuery}%`)
+        .eq("agency_id", agency.id)
+        .or(`name.ilike.%${safeQuery}%,passport_number.ilike.%${safeQuery}%`)
         .order("created_at", { ascending: false });
 
       return data || [];
     },
-    enabled: searchQuery.length > 0,
+    enabled: !!agency?.id && searchQuery.length > 0,
   });
 
   return (

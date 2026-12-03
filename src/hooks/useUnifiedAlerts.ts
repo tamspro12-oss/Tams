@@ -42,6 +42,8 @@ export interface PortalAlertItem {
   type: "travel" | "accounts" | "reminders" | "system";
   priority: "overdue" | "due_today" | "upcoming" | "info";
   dueDate?: string;
+  remindTime?: string;
+  reminderNo?: string;
   sourceId?: string;
   sourceType?: "invoice" | "party" | "booking" | "query" | "quote" | "expense" | "refund" | "reminder";
   clientName?: string;
@@ -185,7 +187,7 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
   );
 
   const savePreferences = useCallback(
-    (newPrefs: Partial<AlertPreferences>) => {
+    async (newPrefs: Partial<AlertPreferences>) => {
       const updated = normalizeAlertPreferences({ ...preferences, ...newPrefs });
       setLocalPrefs(updated);
 
@@ -205,14 +207,14 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
           ...payload,
         }));
 
-        void (async () => {
-          const { error } = await supabase
-            .from("reminder_settings" as any)
-            .upsert(payload, { onConflict: "agency_id" });
-          if (error) {
-            console.warn("Could not save reminder_settings to Supabase:", error);
-          }
-        })();
+        const { error } = await supabase
+          .from("reminder_settings" as any)
+          .upsert(payload, { onConflict: "agency_id" });
+        if (error) {
+          console.warn("Could not save reminder_settings to Supabase:", error);
+          toast.error("Failed to save preferences. Please try again.");
+          return;
+        }
       }
       toast.success("Preferences saved successfully");
     },
@@ -742,6 +744,8 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
         type: "reminders",
         priority: isOverdue ? "overdue" : isDueToday ? "due_today" : "upcoming",
         dueDate: r.remind_date,
+        remindTime: r.remind_time ? String(r.remind_time).slice(0, 5) : undefined,
+        reminderNo: r.reminder_no || undefined,
         sourceId: r.id,
         sourceType: "reminder",
         isRead: readIds.has(id),
@@ -828,22 +832,46 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
     toast.success("All notifications marked as read");
   }, [generatedAlerts, agencyId]);
 
-  const markAsDone = useCallback((id: string) => {
-    setDoneIds((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      if (agencyId) {
-        try {
-          localStorage.setItem(scopedAlertKey(STORAGE_DONE_KEY, agencyId), JSON.stringify(Array.from(next)));
-        } catch (e) {
-          console.warn("Could not save done alert ID:", e);
+  const markAsDone = useCallback(
+    async (id: string) => {
+      if (id.startsWith("custom-rem-") && agencyId) {
+        const reminderId = id.replace(/^custom-rem-/, "");
+        const { error } = await supabase
+          .from("reminders" as any)
+          .update({ is_completed: true, updated_at: new Date().toISOString() })
+          .eq("id", reminderId)
+          .eq("agency_id", agencyId);
+        if (error) {
+          console.error("Failed to mark reminder as completed:", error);
+          toast.error("Failed to mark reminder as done. Please try again.");
+          return;
         }
+        queryClient.invalidateQueries({ queryKey: ["reminders"] });
+        queryClient.invalidateQueries({ queryKey: ["alert_custom_reminders"] });
       }
-      return next;
-    });
-    markAsRead(id);
-    toast.success("Alert marked as completed");
-  }, [markAsRead, agencyId]);
+
+      setDoneIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        if (agencyId) {
+          try {
+            localStorage.setItem(
+              scopedAlertKey(STORAGE_DONE_KEY, agencyId),
+              JSON.stringify(Array.from(next))
+            );
+          } catch (e) {
+            console.warn("Could not save done alert ID:", e);
+          }
+        }
+        return next;
+      });
+      markAsRead(id);
+      toast.success(
+        id.startsWith("custom-rem-") ? "Reminder marked as done" : "Alert marked as completed"
+      );
+    },
+    [markAsRead, agencyId, queryClient]
+  );
 
   const snoozeAlert = useCallback((id: string, duration: "1h" | "tonight" | "tomorrow" | "custom", customIso?: string) => {
     const now = new Date();

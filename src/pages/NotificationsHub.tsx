@@ -39,7 +39,7 @@ import {
 } from "@/lib/alertPreferences";
 import { openPaymentVoucher } from "@/lib/openPaymentVoucher";
 import { normalizeVoucherDirection } from "@/lib/paymentVoucherHelpers";
-import { DatePresetFilter, type DatePresetFilterValue } from "@/components/leads-quotes/DatePresetFilter";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { NewReminderDialog } from "@/components/NewReminderDialog";
@@ -107,7 +107,7 @@ export default function NotificationsHub() {
   // Search, Status, and Date filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
-  const [dateFilter, setDateFilter] = useState<DatePresetFilterValue>({
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
@@ -263,9 +263,10 @@ export default function NotificationsHub() {
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-            <DatePresetFilter
+            <DateRangeFilter
               value={dateFilter}
               onChange={setDateFilter}
+              defaultValue={{ preset: "this_month" }}
               className="h-8 text-xs shrink-0"
             />
             <Button
@@ -579,8 +580,8 @@ export default function NotificationsHub() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <span className="font-mono text-[11px] text-muted-foreground">
-                            {r.dueDate || r.createdAt.slice(0, 10)} • 09:00 •{" "}
-                            <CopyValue value={r.sourceId ? `REM-${r.sourceId.slice(0, 4)}` : "REM-AUTO"} label="reminder no" />
+                            {r.dueDate || r.createdAt.slice(0, 10)} • {r.remindTime || "09:00"} •{" "}
+                            <CopyValue value={r.reminderNo || (r.sourceId ? `REM-${r.sourceId.slice(0, 4)}` : "REM-AUTO")} label="reminder no" />
                           </span>
                           <p className="font-semibold text-sm text-foreground break-words mt-0.5">{r.title}</p>
                         </div>
@@ -687,10 +688,10 @@ export default function NotificationsHub() {
                             {r.dueDate || r.createdAt.slice(0, 10)}
                           </td>
                           <td className="py-2.5 px-3 font-mono text-muted-foreground">
-                            09:00
+                            {r.remindTime || "09:00"}
                           </td>
                           <td className="py-2.5 px-3 font-mono font-bold">
-                            <CopyValue value={r.sourceId ? `REM-${r.sourceId.slice(0, 4)}` : "REM-AUTO"} label="reminder no" />
+                            <CopyValue value={r.reminderNo || (r.sourceId ? `REM-${r.sourceId.slice(0, 4)}` : "REM-AUTO")} label="reminder no" />
                           </td>
                           <td className="py-2.5 px-4 font-semibold text-foreground">
                             {r.title}

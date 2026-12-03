@@ -92,8 +92,8 @@ export const AddBankDialog: React.FC<AddBankDialogProps> = ({
     }
 
     const trimmedAccountTitle = accountTitle.trim();
-    const trimmedAccountNumber = accountNumber.trim() || null;
-    const trimmedBranchName = branchName.trim() || null;
+    const trimmedAccountNumber = bankToEdit ? accountNumber.trim() : accountNumber.trim() || null;
+    const trimmedBranchName = bankToEdit ? branchName.trim() : branchName.trim() || null;
 
     await runUiAtomicSave<AgencyBank | undefined>({
       requestIdRef,

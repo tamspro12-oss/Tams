@@ -345,6 +345,9 @@ export const AdminBlogManager: React.FC = () => {
             ? "Blog post published!"
             : "Draft created"
       );
+      if (result.droppedFields && result.droppedFields.length > 0) {
+        toast.warning("Saved, but SEO/FAQ fields were not saved: the database is missing these columns.");
+      }
 
       setEditingPost(result.post);
       setFormState({

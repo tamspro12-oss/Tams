@@ -71,6 +71,7 @@ export function useAgencyBanks() {
       return data as AgencyBank[];
     },
     enabled: !!agencyId,
+    refetchOnWindowFocus: true,
   });
 
   const addBank = useMutation({
@@ -233,12 +234,12 @@ export function useAgencyBanks() {
     mutationFn: async (id: string) => {
       if (!agencyId) throw new Error('No agency ID');
 
-      const { error: rpcErr } = await (supabase as any).rpc(
+      const { data: rpcData, error: rpcErr } = await (supabase as any).rpc(
         'delete_agency_bank_atomic',
         { p_bank_id: id }
       );
 
-      if (!rpcErr) return;
+      if (!rpcErr) return rpcData;
 
       if (!isMissingFunctionError(rpcErr, 'delete_agency_bank_atomic')) {
         throw rpcErr;
@@ -267,9 +268,13 @@ export function useAgencyBanks() {
 
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (result: any) => {
       refreshAffectedFinancialQueries(queryClient, 'bank', agencyId);
-      toast.success('Bank account deleted successfully');
+      if (result?.bank_action === 'deactivated') {
+        toast.info('Bank has transactions, so it was deactivated instead of deleted');
+      } else {
+        toast.success('Bank account deleted successfully');
+      }
     },
     onError: (error: unknown) => {
       handleSupabaseError(error, 'Failed to delete bank account', 'useAgencyBanks.deleteBank');

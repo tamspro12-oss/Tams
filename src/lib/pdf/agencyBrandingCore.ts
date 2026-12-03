@@ -54,26 +54,6 @@ function parseScopedTemplateFallback(
         return parsed as Record<string, any>;
       }
     }
-
-    const isSyncedForAgency =
-      storage.getItem(`tams_template_synced:${agencyId}:${key}`) === "1";
-    const isPending = storage.getItem(`tams_template_pending:${key}`) === "1";
-    if (isSyncedForAgency || isPending) {
-      const raw = storage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const record = { ...(parsed as Record<string, any>) };
-          if (key === "invoice_template" && !cleanLogo(record.logo)) {
-            const legacyLogo = cleanLogo(storage.getItem("agency_logo"));
-            if (legacyLogo) {
-              record.logo = legacyLogo;
-            }
-          }
-          return record;
-        }
-      }
-    }
     return null;
   } catch {
     return null;

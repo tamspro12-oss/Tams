@@ -41,12 +41,16 @@ export class CloudStorageProvider implements StorageProvider {
   }
 
   async updateClient(id: string, client: any): Promise<void> {
-    const { error } = await supabase.from('clients').update(client).eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('clients').update(client).eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to update client: ${error.message}`);
   }
 
   async deleteClient(id: string): Promise<void> {
-    const { error } = await supabase.from('clients').delete().eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('clients').delete().eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to delete client: ${error.message}`);
   }
 
@@ -70,12 +74,16 @@ export class CloudStorageProvider implements StorageProvider {
   }
 
   async updateBooking(id: string, booking: any): Promise<void> {
-    const { error } = await supabase.from('bookings').update(booking).eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('bookings').update(booking).eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to update booking: ${error.message}`);
   }
 
   async deleteBooking(id: string): Promise<void> {
-    const { error } = await supabase.from('bookings').delete().eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('bookings').delete().eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to delete booking: ${error.message}`);
   }
 
@@ -95,35 +103,21 @@ export class CloudStorageProvider implements StorageProvider {
 
   async addExpense(expense: any, explicitAgencyId?: string): Promise<void> {
     const agencyId = await this.getAgencyId(explicitAgencyId);
-    const { data, error } = await supabase.from('expenses').insert({ ...expense, agency_id: agencyId }).select().single();
+    const { error } = await supabase.from('expenses').insert({ ...expense, agency_id: agencyId }).select().single();
     if (error) throw new Error(`Failed to add expense: ${error.message}`);
-
-    // Sync into master transactions table
-    try {
-      await supabase.from('transactions').insert({
-        agency_id: agencyId,
-        date: expense.expense_date,
-        type: 'expense',
-        debit: 0,
-        credit: expense.amount,
-        method: expense.payment_mode || 'cash',
-        category: expense.expense_type,
-        notes: expense.notes,
-        legacy_source: 'expenses',
-        legacy_id: data?.id,
-      });
-    } catch (e) {
-      console.warn('Transactions sync note:', e);
-    }
   }
 
   async updateExpense(id: string, expense: any): Promise<void> {
-    const { error } = await supabase.from('expenses').update(expense).eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('expenses').update(expense).eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to update expense: ${error.message}`);
   }
 
   async deleteExpense(id: string): Promise<void> {
-    const { error } = await supabase.from('expenses').delete().eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('expenses').delete().eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to delete expense: ${error.message}`);
   }
 
@@ -152,12 +146,16 @@ export class CloudStorageProvider implements StorageProvider {
   }
 
   async updateVendor(id: string, vendor: any): Promise<void> {
-    const { error } = await supabase.from('vendors').update(vendor).eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('vendors').update(vendor).eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to update vendor: ${error.message}`);
   }
 
   async deleteVendor(id: string): Promise<void> {
-    const { error } = await supabase.from('vendors').delete().eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('vendors').delete().eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to delete vendor: ${error.message}`);
   }
 
@@ -197,23 +195,31 @@ export class CloudStorageProvider implements StorageProvider {
   }
 
   async updateQuery(id: string, query: any): Promise<void> {
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
     const { error } = await supabase
       .from('queries')
       .update(query)
-      .eq('id', id);
+      .eq('id', id)
+      .eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to update query: ${error.message}`);
   }
 
   async deleteQuery(id: string): Promise<void> {
-    const { error } = await supabase.from('queries').delete().eq('id', id);
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
+    const { error } = await supabase.from('queries').delete().eq('id', id).eq('agency_id', agencyId);
     if (error) throw new Error(`Failed to delete query: ${error.message}`);
   }
 
   // Client Payment History
   async getClientPaymentHistory(clientId: string): Promise<any[]> {
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
     const { data, error } = await supabase
       .from('client_payment_history')
       .select('*')
+      .eq('agency_id', agencyId)
       .eq('client_id', clientId)
       .order('payment_date', { ascending: false });
     
@@ -232,9 +238,12 @@ export class CloudStorageProvider implements StorageProvider {
 
   // Vendor Payment History
   async getVendorPaymentHistory(vendorId: string): Promise<any[]> {
+    const agencyId = await getAuthenticatedAgencyId();
+    if (!agencyId) throw new Error('No active agency context found for authenticated user');
     const { data, error } = await supabase
       .from('vendor_payment_history')
       .select('*')
+      .eq('agency_id', agencyId)
       .eq('vendor_id', vendorId)
       .order('payment_date', { ascending: false });
     

@@ -1,5 +1,6 @@
 import { getInvoiceOverdueInfo } from "@/lib/overdueUtils";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
+import { getDateRangeYmd, type DateRangePreset } from "@/lib/dateFilterUtils";
 import { matchesSmartSearch, stripAgencyCodeSegment } from "@/lib/searchUtils";
 import type { StatementRow } from "@/lib/reportPdfGenerator";
 
@@ -77,8 +78,8 @@ export function toPlainYmd(dateInput?: string | Date | null): string {
 }
 
 /**
- * Resolves a date preset (today, yesterday, this_month, last_month, this_year, custom, all)
- * into plain YYYY-MM-DD { fromDate, toDate } strings with no timezone shifting.
+ * Resolves a date preset (today, this_month, this_year, custom, all)
+ * into plain YYYY-MM-DD { fromDate, toDate } strings via the shared dateFilterUtils helper.
  */
 export function resolveStatementDateRange(
   preset: string = "this_month",
@@ -86,56 +87,22 @@ export function resolveStatementDateRange(
   customTo?: string,
   now: Date = new Date()
 ): { fromDate: string; toDate: string } {
-  const todayYmd = toPlainYmd(now);
-  const [year, month, day] = todayYmd.split("-").map(Number);
+  const validPresets: DateRangePreset[] = ["today", "this_month", "this_year", "all", "custom"];
+  const normalized: DateRangePreset = validPresets.includes(preset as DateRangePreset)
+    ? (preset as DateRangePreset)
+    : "this_month";
 
-  if (preset === "today") {
-    return { fromDate: todayYmd, toDate: todayYmd };
-  }
-  if (preset === "yesterday") {
-    const yest = new Date(year, month - 1, day - 1);
-    const yStr = toPlainYmd(yest);
-    return { fromDate: yStr, toDate: yStr };
-  }
-  if (preset === "this_month") {
-    const lastDay = new Date(year, month, 0).getDate();
-    const mStr = String(month).padStart(2, "0");
-    return {
-      fromDate: `${year}-${mStr}-01`,
-      toDate: `${year}-${mStr}-${String(lastDay).padStart(2, "0")}`,
-    };
-  }
-  if (preset === "last_month") {
-    const prevYear = month === 1 ? year - 1 : year;
-    const prevMonth = month === 1 ? 12 : month - 1;
-    const lastDay = new Date(prevYear, prevMonth, 0).getDate();
-    const mStr = String(prevMonth).padStart(2, "0");
-    return {
-      fromDate: `${prevYear}-${mStr}-01`,
-      toDate: `${prevYear}-${mStr}-${String(lastDay).padStart(2, "0")}`,
-    };
-  }
-  if (preset === "this_year") {
-    return {
-      fromDate: `${year}-01-01`,
-      toDate: `${year}-12-31`,
-    };
-  }
-  if (preset === "all") {
-    return { fromDate: "", toDate: "" };
-  }
-  if (preset === "custom") {
+  if (normalized === "custom") {
     return {
       fromDate: toPlainYmd(customFrom),
       toDate: toPlainYmd(customTo),
     };
   }
 
-  const lastDay = new Date(year, month, 0).getDate();
-  const mStr = String(month).padStart(2, "0");
+  const resolved = getDateRangeYmd(normalized, customFrom, customTo, now);
   return {
-    fromDate: `${year}-${mStr}-01`,
-    toDate: `${year}-${mStr}-${String(lastDay).padStart(2, "0")}`,
+    fromDate: resolved.fromDate || "",
+    toDate: resolved.toDate || "",
   };
 }
 
@@ -537,8 +504,38 @@ export function buildAccountStatementRows({
 
   const invEntries = rawInvoices.map((inv) => buildInvoiceRow(inv, true));
 
-  const txEntries: AccountStatementLedgerRow[] = (rawTransactions || [])
-    .filter((t: any) => !t.is_void)
+  const activeTransactions = (rawTransactions || []).filter((t: any) => !t.is_void);
+
+  const seenExpenseIds = new Set<string>();
+  const seenExpenseRefs = new Set<string>();
+  const seenExpenseSignatures = new Set<string>();
+  const seenRefundIds = new Set<string>();
+  const seenRefundRefs = new Set<string>();
+  const seenRefundSignatures = new Set<string>();
+
+  for (const t of activeTransactions) {
+    if (t.legacy_source === "expenses" && t.legacy_id) {
+      seenExpenseIds.add(String(t.legacy_id));
+    }
+    if (t.legacy_source === "refunds" && t.legacy_id) {
+      seenRefundIds.add(String(t.legacy_id));
+    }
+    const refNo = String(t.reference_no || "").trim();
+    const ymd = toPlainYmd(t.date || t.created_at);
+    const amt = Math.round((Number(t.credit) || Number(t.debit) || Number(t.amount) || 0) * 100);
+    if (t.type === "expense") {
+      if (refNo) seenExpenseRefs.add(refNo);
+      if (ymd) seenExpenseSignatures.add(`${ymd}|${amt}`);
+    } else if (t.type === "refund") {
+      if (refNo) seenRefundRefs.add(refNo);
+      if (ymd) {
+        seenRefundSignatures.add(`${ymd}|${amt}|${String(t.party_id || "").trim()}`);
+        seenRefundSignatures.add(`${ymd}|${amt}|`);
+      }
+    }
+  }
+
+  const txEntries: AccountStatementLedgerRow[] = activeTransactions
     .map((t: any) => {
       const isReceipt = t.type === "payment_in";
       const isExp = t.type === "expense";
@@ -593,7 +590,17 @@ export function buildAccountStatementRows({
       };
     });
 
-  const expEntries: AccountStatementLedgerRow[] = (rawExpenses || []).map((e: any) => {
+  const expEntries: AccountStatementLedgerRow[] = (rawExpenses || [])
+    .filter((e: any) => {
+      if (e.id && seenExpenseIds.has(String(e.id))) return false;
+      const refNo = String(e.reference_number || "").trim();
+      if (refNo && seenExpenseRefs.has(refNo)) return false;
+      const ymd = toPlainYmd(e.expense_date || e.created_at);
+      const amt = Math.round((Number(e.amount) || 0) * 100);
+      if (ymd && seenExpenseSignatures.has(`${ymd}|${amt}`)) return false;
+      return true;
+    })
+    .map((e: any) => {
     const voucherNo =
       e.reference_number || `EXP-${String(e.id || "").slice(0, 4).toUpperCase()}`;
     const description = `Expense: ${e.expense_type || e.notes || "Operating Expense"}`;
@@ -621,7 +628,22 @@ export function buildAccountStatementRows({
     };
   });
 
-  const refEntries: AccountStatementLedgerRow[] = (rawRefunds || []).map((r: any) => {
+  const refEntries: AccountStatementLedgerRow[] = (rawRefunds || [])
+    .filter((r: any) => {
+      if (r.id && seenRefundIds.has(String(r.id))) return false;
+      const refNo = String(r.refund_no || "").trim();
+      if (refNo && seenRefundRefs.has(refNo)) return false;
+      const ymd = toPlainYmd(r.refund_date || r.created_at);
+      const amt = Math.round(
+        (Number(r.client_refund_amount ?? r.refund_amount ?? r.amount) || 0) * 100
+      );
+      const pid = String(r.party_id || r.client_id || "").trim();
+      if (ymd && (seenRefundSignatures.has(`${ymd}|${amt}|${pid}`) || seenRefundSignatures.has(`${ymd}|${amt}|`))) {
+        return false;
+      }
+      return true;
+    })
+    .map((r: any) => {
     const refParty = resolveParty(
       [r.party_id, r.client_id],
       [r.party_name, r.client_name]
@@ -777,12 +799,7 @@ export function doesRowMatchSelectedParties(
     return true;
   }
 
-  // 4. If this ledger row does not match ANY real party in the `parties` table (e.g. walk-in
-  //    passenger or unlinked booking invoice whose party is not in `parties`), include it
-  if (!rowMatchesPartySet(row, realPartyIdSet, realPartyNameSet)) {
-    return true;
-  }
-
+  // 4. When specific parties are selected, do not inject unlinked/agency-wide rows with no party
   return false;
 }
 

@@ -10,7 +10,9 @@ const {
 const {
   markTemplatePending,
   markTemplateSynced,
+  scopedTemplateStorageKey,
   shouldPreserveStorageKeyOnClear,
+  templatePendingMarkerKey,
 } = await import("../src/lib/templateStorageKeys.ts");
 const {
   loadAgencyTemplateCore,
@@ -149,42 +151,51 @@ test("checkDocumentNumberAvailabilityDetailed FAILS CLOSED on RPC/network errors
   assert.equal(boolOnErr, false);
 });
 
-test("Template storage keys protect unsynced templates across logout cleanup", () => {
+test("Template storage keys protect unsynced agency-scoped templates across logout cleanup and clear unscoped legacy keys", () => {
+  const scopedInvoiceKey = scopedTemplateStorageKey("agency-1", "invoice_template");
+  const scopedPendingKey = templatePendingMarkerKey("invoice_template", "agency-1");
+  const scopedBookingKey = scopedTemplateStorageKey("agency-1", "booking_template");
   const storage = createMemoryStorage({
-    invoice_template: JSON.stringify({ companyName: "Fly High" }),
-    booking_template: JSON.stringify({ headerText: "Hello" }),
+    [scopedInvoiceKey]: JSON.stringify({ companyName: "Fly High" }),
+    [scopedPendingKey]: "1",
+    [scopedBookingKey]: JSON.stringify({ headerText: "Hello" }),
+    invoice_template: JSON.stringify({ companyName: "Legacy Bleed" }),
     tams_ui_theme: "dark",
     "sb-proj-auth-token": "token",
     cached_invoices: "[]",
   });
   const prefs = new Set(["tams_ui_theme"]);
 
-  // Legacy template without a synced marker must NOT be wiped on logout
-  assert.equal(shouldPreserveStorageKeyOnClear("invoice_template", storage, prefs), true);
+  // Unscoped legacy template keys must NOT be preserved (prevents cross-agency bleed)
+  assert.equal(shouldPreserveStorageKeyOnClear("invoice_template", storage, prefs), false);
+  // Scoped template WITH a pending marker must NOT be wiped on logout
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedInvoiceKey, storage, prefs), true);
+  // Scoped template WITHOUT a pending marker is just a volatile cache -> safe to clear
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedBookingKey, storage, prefs), false);
   assert.equal(shouldPreserveStorageKeyOnClear("cached_invoices", storage, prefs), false);
   assert.equal(shouldPreserveStorageKeyOnClear("tams_ui_theme", storage, prefs), true);
   assert.equal(shouldPreserveStorageKeyOnClear("sb-proj-auth-token", storage, prefs), true);
 
   // Mark synced -> safe to clear volatile cache on logout
   markTemplateSynced(storage, "agency-1", "invoice_template");
-  assert.equal(shouldPreserveStorageKeyOnClear("invoice_template", storage, prefs), false);
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedInvoiceKey, storage, prefs), false);
 
-  // Edit again -> pending marker clears synced flag and preserves template + marker
-  markTemplatePending(storage, "invoice_template");
-  assert.equal(shouldPreserveStorageKeyOnClear("invoice_template", storage, prefs), true);
-  assert.equal(
-    shouldPreserveStorageKeyOnClear("tams_template_pending:invoice_template", storage, prefs),
-    true
-  );
+  // Edit again -> pending marker clears synced flag and preserves scoped template + marker
+  markTemplatePending(storage, "invoice_template", "agency-1");
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedInvoiceKey, storage, prefs), true);
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedPendingKey, storage, prefs), true);
 });
 
-test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives missing table", async () => {
+test("agencyTemplatesCore prefers DB, migrates agency-scoped localStorage once, and survives missing table", async () => {
+  const scopedInvoiceKey = scopedTemplateStorageKey("agency-1", "invoice_template");
+  const scopedPendingKey = templatePendingMarkerKey("invoice_template", "agency-1");
+  const scopedReminderKey = scopedTemplateStorageKey("agency-1", "reminder_templates");
   const storage = createMemoryStorage({
-    invoice_template: JSON.stringify({ companyName: "Local Draft" }),
-    agency_logo: "data:image/png;base64,ABC",
+    [scopedInvoiceKey]: JSON.stringify({ companyName: "Local Draft" }),
+    invoice_template: JSON.stringify({ companyName: "Unscoped Legacy" }),
   });
 
-  // 1. DB has a template -> DB wins and updates local cache
+  // 1. DB has a template -> DB wins and updates agency-scoped local cache
   const dbClient = createMockTemplateClient({
     row: { value: { companyName: "Server Co" }, updated_at: "2026-11-15T10:00:00Z" },
   });
@@ -195,12 +206,13 @@ test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives m
   });
   assert.equal(dbRes.source, "db");
   assert.equal(dbRes.data.companyName, "Server Co");
-  assert.equal(JSON.parse(storage.getItem("invoice_template")).companyName, "Server Co");
+  assert.equal(JSON.parse(storage.getItem(scopedInvoiceKey)).companyName, "Server Co");
 
-  // 2. DB empty + local template -> uploads once with agency_logo enriched
+  // 2. DB empty + pending agency-scoped local template -> uploads once without unscoped legacy bleed
   const freshStorage = createMemoryStorage({
-    invoice_template: JSON.stringify({ companyName: "Migrated Co" }),
-    agency_logo: "data:image/png;base64,XYZ",
+    [scopedInvoiceKey]: JSON.stringify({ companyName: "Migrated Co", logo: "data:image/png;base64,XYZ" }),
+    [scopedPendingKey]: "1",
+    agency_logo: "data:image/png;base64,SHOULD_NOT_BLEED",
   });
   const migrateClient = createMockTemplateClient({ row: null });
   await migrateAllLocalTemplatesCore({
@@ -211,7 +223,7 @@ test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives m
   assert.equal(migrateClient.upserts.length, 1);
   assert.equal(migrateClient.upserts[0].payload.key, "invoice_template");
   assert.equal(migrateClient.upserts[0].payload.value.logo, "data:image/png;base64,XYZ");
-  assert.equal(shouldPreserveStorageKeyOnClear("invoice_template", freshStorage, new Set()), false);
+  assert.equal(shouldPreserveStorageKeyOnClear(scopedInvoiceKey, freshStorage, new Set()), false);
 
   // 3. Pre-SQL missing table -> keeps localStorage draft without failing save
   const preSqlClient = createMockTemplateClient({
@@ -226,7 +238,7 @@ test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives m
   assert.equal(preSqlSave.savedToDb, false);
   assert.equal(preSqlSave.missingTable, true);
 
-  // 4. Genuine server error on save -> returns ok:false + preserves pending local draft
+  // 4. Genuine server error on save -> returns ok:false + preserves pending agency-scoped local draft
   const failClient = createMockTemplateClient({
     upsertError: { code: "42501", message: "row-level security policy violation" },
   });
@@ -239,7 +251,7 @@ test("agencyTemplatesCore prefers DB, migrates localStorage once, and survives m
   assert.equal(failSave.savedToDb, false);
   assert.ok(failSave.errorMessage);
   assert.equal(
-    shouldPreserveStorageKeyOnClear("reminder_templates", freshStorage, new Set()),
+    shouldPreserveStorageKeyOnClear(scopedReminderKey, freshStorage, new Set()),
     true
   );
 });

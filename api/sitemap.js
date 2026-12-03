@@ -3,9 +3,6 @@ import { ALL_BUILTIN_SERVER_POSTS } from "./_blog-data.js";
 const PRODUCTION_ORIGIN = "https://tamspro.online";
 const DEFAULT_LASTMOD = "2026-12-02";
 
-const FALLBACK_SUPABASE_URL = "https://mwpbschzwjxeioyrzskv.supabase.co";
-const FALLBACK_SUPABASE_KEY = "sb_publishable_0sFy40NHfnRGnNz07iOF7g_lRqo6_hf";
-
 const STATIC_SITEMAP_ENTRIES = [
   { path: "/", changefreq: "weekly", priority: "1.0", lastmod: DEFAULT_LASTMOD },
   { path: "/umrah-cost-calculator", changefreq: "weekly", priority: "0.9", lastmod: DEFAULT_LASTMOD },
@@ -84,15 +81,21 @@ export function buildSitemapXml(publishedPosts = [], origin = PRODUCTION_ORIGIN)
 
 export async function fetchPublishedPostsForSitemap() {
   const supabaseUrl = (
-    process.env.VITE_SUPABASE_URL ||
     process.env.SUPABASE_URL ||
-    FALLBACK_SUPABASE_URL
+    process.env.VITE_SUPABASE_URL ||
+    ""
   ).replace(/\/+$/, "");
   const supabaseKey =
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_ANON_KEY ||
-    FALLBACK_SUPABASE_KEY;
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    "";
+
+  if (!supabaseUrl || !supabaseKey) {
+    console.warn("[TAMS Sitemap] Supabase env vars missing; returning built-in posts only.");
+    return BUILTIN_SITEMAP_BLOG_POSTS;
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);

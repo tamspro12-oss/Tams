@@ -1,90 +1,43 @@
 import {
+  format,
   startOfDay,
   endOfDay,
-  subDays,
-  startOfWeek,
-  endOfWeek,
   startOfMonth,
   endOfMonth,
-  subMonths,
   startOfYear,
   endOfYear,
   isWithinInterval,
   parseISO,
   isValid,
 } from "date-fns";
-import { getKarachiTodayNoon, getKarachiYmd } from "@/lib/karachiTime";
+import { getKarachiTodayNoon } from "@/lib/karachiTime";
 
-export type DatePresetKey =
+export type DateRangePreset =
   | "today"
-  | "yesterday"
-  | "this_week"
   | "this_month"
-  | "last_month"
   | "this_year"
-  | "custom"
-  | "all";
+  | "all"
+  | "custom";
 
-export interface DatePresetFilterValue {
-  preset: DatePresetKey;
+export type DatePresetKey = DateRangePreset;
+
+export interface DateRangeFilterValue {
+  preset: DateRangePreset;
   customFrom?: string;
   customTo?: string;
 }
 
-export const DATE_PRESETS: { key: DatePresetKey; label: string }[] = [
-  { key: "this_month", label: "This Month" },
+export type DatePresetFilterValue = DateRangeFilterValue;
+
+export const DATE_RANGE_PRESETS: { key: DateRangePreset; label: string }[] = [
   { key: "today", label: "Today" },
-  { key: "yesterday", label: "Yesterday" },
-  { key: "this_week", label: "This Week" },
-  { key: "last_month", label: "Last Month" },
+  { key: "this_month", label: "This Month" },
   { key: "this_year", label: "This Year" },
-  { key: "custom", label: "Custom Range" },
   { key: "all", label: "All Time" },
+  { key: "custom", label: "Custom Range" },
 ];
 
-export function getDateRangeForPreset(
-  preset: DatePresetKey,
-  customFrom?: string,
-  customTo?: string,
-  baseDate: Date = getKarachiTodayNoon()
-): { start: Date; end: Date } | null {
-  if (preset === "all") return null;
-
-  const anchor = getKarachiTodayNoon(baseDate);
-
-  switch (preset) {
-    case "today":
-      return { start: startOfDay(anchor), end: endOfDay(anchor) };
-    case "yesterday": {
-      const y = subDays(anchor, 1);
-      return { start: startOfDay(y), end: endOfDay(y) };
-    }
-    case "this_week":
-      return {
-        start: startOfWeek(anchor, { weekStartsOn: 1 }),
-        end: endOfWeek(anchor, { weekStartsOn: 1 }),
-      };
-    case "this_month":
-      return { start: startOfMonth(anchor), end: endOfMonth(anchor) };
-    case "last_month": {
-      const lm = subMonths(anchor, 1);
-      return { start: startOfMonth(lm), end: endOfMonth(lm) };
-    }
-    case "this_year":
-      return { start: startOfYear(anchor), end: endOfYear(anchor) };
-    case "custom": {
-      if (!customFrom) return null;
-      const s = startOfDay(parseDateSafe(customFrom) || parseISO(customFrom));
-      const e = customTo
-        ? endOfDay(parseDateSafe(customTo) || parseISO(customTo))
-        : endOfDay(s);
-      if (!isValid(s) || !isValid(e)) return null;
-      return { start: s, end: e };
-    }
-    default:
-      return null;
-  }
-}
+export const DATE_PRESETS = DATE_RANGE_PRESETS;
 
 export function parseDateSafe(rawDate: string | Date | null | undefined): Date | null {
   if (!rawDate) return null;
@@ -104,11 +57,19 @@ export function parseDateSafe(rawDate: string | Date | null | undefined): Date |
 
     // Full ISO timestamps (like Supabase created_at) convert to Asia/Karachi calendar day
     if (trimmed.includes("T") || trimmed.includes(" ")) {
-      const karachiYmd = getKarachiYmd(trimmed);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(karachiYmd)) {
-        const [y, m, d] = karachiYmd.split("-").map((n) => parseInt(n, 10));
-        const karachiNoon = new Date(y, m - 1, d, 12, 0, 0);
-        if (isValid(karachiNoon)) return karachiNoon;
+      const parsedDt = new Date(trimmed);
+      if (isValid(parsedDt)) {
+        const ymd = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Karachi",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(parsedDt);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+          const [y, m, d] = ymd.split("-").map((n) => parseInt(n, 10));
+          const karachiNoon = new Date(y, m - 1, d, 12, 0, 0);
+          if (isValid(karachiNoon)) return karachiNoon;
+        }
       }
     }
 
@@ -131,9 +92,70 @@ export function parseDateSafe(rawDate: string | Date | null | undefined): Date |
   return null;
 }
 
+export function getDateRangeForPreset(
+  preset: DateRangePreset,
+  customFrom?: string,
+  customTo?: string,
+  baseDate: Date = getKarachiTodayNoon()
+): { start: Date; end: Date } | null {
+  if (preset === "all") return null;
+
+  const anchor = getKarachiTodayNoon(baseDate);
+
+  switch (preset) {
+    case "today":
+      return { start: startOfDay(anchor), end: endOfDay(anchor) };
+    case "this_month":
+      return { start: startOfMonth(anchor), end: endOfMonth(anchor) };
+    case "this_year":
+      return { start: startOfYear(anchor), end: endOfYear(anchor) };
+    case "custom": {
+      if (!customFrom) return null;
+      const parsedStart = parseDateSafe(customFrom) || parseISO(customFrom);
+      const parsedEnd = customTo
+        ? parseDateSafe(customTo) || parseISO(customTo)
+        : parsedStart;
+      if (!isValid(parsedStart) || !isValid(parsedEnd)) return null;
+      const s = startOfDay(parsedStart);
+      const e = endOfDay(parsedEnd);
+      if (s > e) return null;
+      return { start: s, end: e };
+    }
+    default:
+      return null;
+  }
+}
+
+export function getDateRangeYmd(
+  preset: DateRangePreset,
+  customFrom?: string,
+  customTo?: string,
+  baseDate: Date = getKarachiTodayNoon()
+): { fromDate: string | null; toDate: string | null } {
+  const range = getDateRangeForPreset(preset, customFrom, customTo, baseDate);
+  if (!range) return { fromDate: null, toDate: null };
+  return {
+    fromDate: format(range.start, "yyyy-MM-dd"),
+    toDate: format(range.end, "yyyy-MM-dd"),
+  };
+}
+
+export function formatDateRangeLabel(value: DateRangeFilterValue): string {
+  if (value.preset === "custom" && value.customFrom) {
+    const startDt = parseDateSafe(value.customFrom);
+    const endDt = value.customTo ? parseDateSafe(value.customTo) : startDt;
+    if (startDt && endDt) {
+      return `${format(startDt, "dd MMM")} - ${format(endDt, "dd MMM")}`;
+    }
+    return "Custom Range";
+  }
+  const found = DATE_RANGE_PRESETS.find((p) => p.key === value.preset);
+  return found ? found.label : "This Month";
+}
+
 export function isDateWithinPreset(
   rawDate: string | Date | null | undefined,
-  preset: DatePresetKey,
+  preset: DateRangePreset,
   customFrom?: string,
   customTo?: string
 ): boolean {

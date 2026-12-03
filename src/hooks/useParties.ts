@@ -42,6 +42,7 @@ export function useParties(options?: { enabled?: boolean }) {
   const { data: parties = [], isLoading, error } = useQuery({
     queryKey: ["parties", userAgencyId],
     enabled: isEnabled,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const activeAgencyId = userAgencyId || (await getAuthenticatedAgencyId());
       if (!activeAgencyId) return [];
@@ -212,6 +213,23 @@ export function useParties(options?: { enabled?: boolean }) {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         throw new Error("Network connection issue. You are offline.");
       }
+
+      if (Object.keys(updates).length === 1 && "active" in updates) {
+        const activeAgencyId = userAgencyId || (await getAuthenticatedAgencyId());
+        if (!activeAgencyId) {
+          throw new Error("Unable to identify active agency.");
+        }
+        const { data, error } = await (supabase as any)
+          .from("parties")
+          .update({ active: updates.active, updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("agency_id", activeAgencyId)
+          .select()
+          .single();
+        if (error) throw error;
+        return data;
+      }
+
       return await rpcWithPreSqlFallback(
         supabase as any,
         "save_party_atomic",
@@ -254,6 +272,7 @@ export function useParties(options?: { enabled?: boolean }) {
       ).then((res: any) => res?.party ?? res);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["parties"] });
       refreshAffectedFinancialQueries(queryClient, "party", userAgencyId);
       toast.success("Party updated successfully");
     },

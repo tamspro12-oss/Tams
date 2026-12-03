@@ -37,6 +37,7 @@ export function useReminders() {
     },
     enabled: !!agencyId,
     staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   // 2. Fetch Reminder Settings
@@ -226,15 +227,20 @@ export function useReminders() {
 
   const toggleReminderComplete = useMutation({
     mutationFn: async ({ id, is_completed }: { id: string; is_completed: boolean }) => {
+      if (!agencyId) throw new Error("No agency");
       const { error } = await supabase
         .from("reminders" as any)
         .update({ is_completed, updated_at: new Date().toISOString() })
-        .eq("id", id);
+        .eq("id", id)
+        .eq("agency_id", agencyId);
 
       if (error) throw error;
+      return is_completed;
     },
-    onSuccess: () => {
+    onSuccess: (isCompleted) => {
       queryClient.invalidateQueries({ queryKey: ["reminders"] });
+      queryClient.invalidateQueries({ queryKey: ["alert_custom_reminders"] });
+      toast.success(isCompleted ? "Reminder marked as done" : "Reminder reopened");
     },
     onError: (e: unknown) => handleSupabaseError(e, "Failed to update reminder status", "useReminders.toggle"),
   });

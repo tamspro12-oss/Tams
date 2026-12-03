@@ -37,9 +37,9 @@ import { toast } from "sonner";
 import { useQueries, useClients } from "@/hooks/useStorage";
 import { PermissionGate } from "@/components/PermissionGate";
 import {
-  DatePresetFilter,
-  type DatePresetFilterValue,
-} from "@/components/leads-quotes/DatePresetFilter";
+  DateRangeFilter,
+  type DateRangeFilterValue,
+} from "@/components/DateRangeFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,7 @@ export default function Queries() {
   const [searchInput, setSearchInput] = useState("");
   const [filterPriority, setFilterPriority] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [dateFilter, setDateFilter] = useState<DatePresetFilterValue>({
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
@@ -322,9 +322,10 @@ export default function Queries() {
         </div>
 
         <div className="flex flex-wrap md:flex-nowrap items-center gap-2 pb-0.5 md:pb-0">
-          <DatePresetFilter
+          <DateRangeFilter
             value={dateFilter}
             onChange={setDateFilter}
+            defaultValue={{ preset: "this_month" }}
             className="h-11 md:h-9 flex-1 md:flex-none shrink-0"
           />
 

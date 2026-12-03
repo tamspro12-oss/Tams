@@ -1,18 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 import { useOnlineStatus } from './useOnlineStatus';
-import { toast } from 'sonner';
 import {
   getOfflineQueue,
-  removeFromOfflineQueue,
-  updateOperationRetry,
-  PendingOperation,
   getQueueCount,
 } from '@/lib/offlineQueue';
 
 export function useOfflineQueue() {
   const [pendingCount, setPendingCount] = useState(getQueueCount());
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSyncing] = useState(false);
   const isOnline = useOnlineStatus();
 
   // Listen for queue updates
@@ -27,83 +22,23 @@ export function useOfflineQueue() {
     };
   }, []);
 
-  // Process a single operation
-  const processOperation = async (op: PendingOperation): Promise<boolean> => {
-    try {
-      const { type, table, data } = op;
-
-      switch (type) {
-        case 'add': {
-          const { error } = await supabase.from(table).insert(data);
-          if (error) throw error;
-          break;
-        }
-        case 'update': {
-          const { id, ...updateData } = data;
-          const { error } = await supabase.from(table).update(updateData).eq('id', id);
-          if (error) throw error;
-          break;
-        }
-        case 'delete': {
-          const { error } = await supabase.from(table).delete().eq('id', data.id);
-          if (error) throw error;
-          break;
-        }
-      }
-
-      return true;
-    } catch (error) {
-      console.error(`Failed to sync operation ${op.id}:`, error);
-      return false;
-    }
-  };
-
-  // Sync all pending operations
+  // Automatic replay is intentionally disabled to prevent raw unvalidated writes.
   const syncQueue = useCallback(async () => {
-    if (!isOnline || isSyncing) return;
-
     const queue = getOfflineQueue();
-    if (queue.length === 0) return;
-
-    setIsSyncing(true);
-    let successCount = 0;
-    let failCount = 0;
-
-    // Process in order (oldest first)
-    for (const op of queue) {
-      const success = await processOperation(op);
-
-      if (success) {
-        removeFromOfflineQueue(op.id);
-        successCount++;
-      } else {
-        const shouldRetry = updateOperationRetry(op.id);
-        if (!shouldRetry) {
-          failCount++;
-        }
-      }
+    if (queue.length > 0) {
+      console.warn(
+        `[OfflineQueue] Automatic replay is disabled; ${queue.length} queued item(s) were not replayed.`
+      );
     }
+  }, []);
 
-    setIsSyncing(false);
-
-    if (successCount > 0) {
-      toast.success(`Synced ${successCount} pending change${successCount > 1 ? 's' : ''}`);
-    }
-    if (failCount > 0) {
-      toast.error(`Failed to sync ${failCount} item${failCount > 1 ? 's' : ''} after retries`);
-    }
-  }, [isOnline, isSyncing]);
-
-  // Auto-sync when coming online
   useEffect(() => {
     if (isOnline && pendingCount > 0) {
-      // Small delay to ensure stable connection
-      const timer = setTimeout(() => {
-        syncQueue();
-      }, 1000);
-      return () => clearTimeout(timer);
+      console.warn(
+        `[OfflineQueue] Automatic replay is disabled; ${pendingCount} pending item(s) remain in local queue.`
+      );
     }
-  }, [isOnline, pendingCount, syncQueue]);
+  }, [isOnline, pendingCount]);
 
   return {
     pendingCount,

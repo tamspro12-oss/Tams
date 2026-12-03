@@ -27,69 +27,6 @@ export type OpeningBalanceInput = Omit<OpeningBalance, "id" | "agency_id" | "cre
   requestId?: string;
 };
 
-async function syncOpeningTransactionLegacy(
-  agencyId: string,
-  ob: {
-    id: string;
-    party_type: string;
-    party_id: string;
-    balance_type: string;
-    amount: number;
-    as_of_date: string;
-    notes: string | null;
-  }
-) {
-  const pType = ob.party_type;
-  const debit = ob.balance_type === "receivable" ? ob.amount : 0;
-  const credit = ob.balance_type === "payable" ? ob.amount : 0;
-
-  const { data: existing, error: findErr } = await supabase
-    .from("transactions")
-    .select("id")
-    .eq("agency_id", agencyId)
-    .in("legacy_source", ["opening_balance", "opening_balances"])
-    .eq("legacy_id", ob.id)
-    .is("reversed_of", null)
-    .limit(1)
-    .maybeSingle();
-
-  if (findErr) throw findErr;
-
-  if (existing?.id) {
-    const { error: updErr } = await supabase
-      .from("transactions")
-      .update({
-        date: ob.as_of_date,
-        party_id: ob.party_id,
-        party_type: pType as any,
-        debit,
-        credit,
-        notes: ob.notes || `Opening ${ob.balance_type} balance`,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id)
-      .eq("agency_id", agencyId);
-    if (updErr) throw updErr;
-  } else {
-    const { error: insErr } = await supabase.from("transactions").insert({
-      agency_id: agencyId,
-      date: ob.as_of_date,
-      type: "opening",
-      party_id: ob.party_id,
-      party_type: pType as any,
-      debit,
-      credit,
-      method: "opening",
-      reference_no: "OPENING-BAL",
-      category: "Opening Balance",
-      notes: ob.notes || `Opening ${ob.balance_type} balance`,
-      legacy_source: "opening_balance",
-      legacy_id: ob.id,
-    } as any);
-    if (insErr) throw insErr;
-  }
-}
-
 export function useOpeningBalances() {
   const queryClient = useQueryClient();
   const { data: agencyId } = useCurrentAgencyId();
@@ -139,40 +76,12 @@ export function useOpeningBalances() {
         return rpcData?.opening_balance ?? rpcData;
       }
 
-      if (!isMissingFunctionError(rpcErr, "upsert_opening_balance_atomic")) {
-        throw rpcErr;
+      if (isMissingFunctionError(rpcErr, "upsert_opening_balance_atomic")) {
+        throw new Error(
+          "Atomic opening balance RPC is unavailable. Please run the latest database migrations or contact support."
+        );
       }
-
-      const { data: prev } = await supabase
-        .from("opening_balances" as any)
-        .select("*")
-        .eq("agency_id", agencyId)
-        .eq("party_type", b.party_type)
-        .eq("party_id", b.party_id)
-        .maybeSingle();
-
-      const { data, error } = await supabase
-        .from("opening_balances" as any)
-        .upsert(
-          { ...cleanInput, agency_id: agencyId },
-          { onConflict: "agency_id,party_type,party_id" }
-        )
-        .select()
-        .single();
-      if (error) throw error;
-
-      try {
-        await syncOpeningTransactionLegacy(agencyId, data as any);
-      } catch (syncErr) {
-        if (prev) {
-          await supabase.from("opening_balances" as any).upsert(prev as any);
-        } else if ((data as any)?.id) {
-          await supabase.from("opening_balances" as any).delete().eq("id", (data as any).id);
-        }
-        throw syncErr;
-      }
-
-      return data;
+      throw rpcErr;
     },
     onSuccess: () => {
       refreshAffectedFinancialQueries(queryClient, "opening_balance", agencyId);
@@ -207,33 +116,12 @@ export function useOpeningBalances() {
         return rpcData?.opening_balance ?? rpcData;
       }
 
-      if (!isMissingFunctionError(rpcErr, "update_opening_balance_atomic")) {
-        throw rpcErr;
+      if (isMissingFunctionError(rpcErr, "update_opening_balance_atomic")) {
+        throw new Error(
+          "Atomic opening balance update RPC is unavailable. Please run the latest database migrations or contact support."
+        );
       }
-
-      const { data: previous, error: prevErr } = await supabase
-        .from("opening_balances" as any)
-        .select("*")
-        .eq("id", id)
-        .single();
-      if (prevErr) throw prevErr;
-
-      const { data, error } = await supabase
-        .from("opening_balances" as any)
-        .update({ ...patch, updated_at: new Date().toISOString() })
-        .eq("id", id)
-        .select()
-        .single();
-      if (error) throw error;
-
-      try {
-        await syncOpeningTransactionLegacy(agencyId, data as any);
-      } catch (syncErr) {
-        await supabase.from("opening_balances" as any).update(previous as any).eq("id", id);
-        throw syncErr;
-      }
-
-      return data;
+      throw rpcErr;
     },
     onSuccess: () => {
       refreshAffectedFinancialQueries(queryClient, "opening_balance", agencyId);

@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ExternalLink, FileText, Scale } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface PolicyAcknowledgmentModalProps {
   open: boolean;
@@ -33,6 +34,8 @@ export const PolicyAcknowledgmentModal = ({
 
     if (success) {
       setAgreed(false);
+    } else {
+      toast.error("Could not save your acceptance. Please check your connection and try again.");
     }
   };
 

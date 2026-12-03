@@ -40,6 +40,11 @@ import {
   parseISO,
 } from "date-fns";
 import {
+  DateRangeFilter,
+  type DateRangeFilterValue,
+  type DateRangePreset,
+} from "@/components/DateRangeFilter";
+import {
   buildAccountStatementRows,
   filterAccountStatementRows,
   isPlainYmdInRange,
@@ -60,6 +65,7 @@ import {
   AccountSummaryRow,
   AssetDueRow,
   FinancialPnlData,
+  MonthlyFigureRow,
 } from "@/lib/reportPdfGenerator";
 
 export type ReportTab = "daily-report" | "account-statement" | "booking-report" | "financial-reports";
@@ -130,8 +136,8 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
     () => resolveStatementDateRange(initialDateRange, initialStartDate, initialEndDate),
     [initialDateRange, initialStartDate, initialEndDate]
   );
-  const [datePreset, setDatePreset] = useState<DatePreset>(
-    (initialDateRange as DatePreset) || "this_month"
+  const [datePreset, setDatePreset] = useState<DateRangePreset>(
+    (initialDateRange as DateRangePreset) || "this_month"
   );
   const [fromDate, setFromDate] = useState<string>(initialResolvedRange.fromDate);
   const [toDate, setToDate] = useState<string>(initialResolvedRange.toDate);
@@ -145,17 +151,15 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
       return;
     }
     if (!wasOpenRef.current || lastReportTabRef.current !== reportTab) {
-      const validPresets: DatePreset[] = [
+      const validPresets: DateRangePreset[] = [
         "today",
-        "yesterday",
         "this_month",
-        "last_month",
         "this_year",
         "all",
         "custom",
       ];
-      const nextPreset: DatePreset = validPresets.includes(initialDateRange as DatePreset)
-        ? (initialDateRange as DatePreset)
+      const nextPreset: DateRangePreset = validPresets.includes(initialDateRange as DateRangePreset)
+        ? (initialDateRange as DateRangePreset)
         : "this_month";
       const resolved = resolveStatementDateRange(nextPreset, initialStartDate, initialEndDate);
       setDatePreset(nextPreset);
@@ -164,10 +168,13 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
     }
   }, [open, reportTab, initialDateRange, initialStartDate, initialEndDate]);
 
-  const handlePresetChange = (preset: DatePreset) => {
-    setDatePreset(preset);
-    if (preset !== "custom") {
-      const resolved = resolveStatementDateRange(preset);
+  const handleDateFilterChange = (next: DateRangeFilterValue) => {
+    setDatePreset(next.preset);
+    if (next.preset === "custom") {
+      setFromDate(next.customFrom || "");
+      setToDate(next.customTo || next.customFrom || "");
+    } else {
+      const resolved = resolveStatementDateRange(next.preset);
       setFromDate(resolved.fromDate);
       setToDate(resolved.toDate);
     }
@@ -497,8 +504,8 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
           ? `${format(parseISO(fromDate), "dd MMM yyyy")} to ${format(parseISO(toDate), "dd MMM yyyy")}`
           : "Period";
 
-      const fromSlug = fromDate || "All";
-      const toSlug = toDate || "Time";
+      const fromSlug = datePreset === "all" ? "All" : fromDate || "All";
+      const toSlug = datePreset === "all" ? "Time" : toDate || "Time";
 
       // ----------------------------------------------------------------------
       // EXPORT 1: ACCOUNT STATEMENT
@@ -655,14 +662,31 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
       // EXPORT 4: FINANCIAL REPORTS
       // ----------------------------------------------------------------------
       else if (reportTab === "financial-reports") {
-        const filteredInvoices = rawInvoices.filter((i) => isDateInRange(i.invoice_date || i.created_at));
+        const isActiveInvoice = (i: any) =>
+          !i.is_void &&
+          !["void", "refunded", "cancelled"].includes(String(i.payment_status || "").toLowerCase());
+        const voidedInvoiceIds = new Set(
+          rawInvoices.filter((i) => !isActiveInvoice(i)).map((i) => i.id)
+        );
+        const filteredInvoices = rawInvoices.filter(
+          (i) => isDateInRange(i.invoice_date || i.created_at) && isActiveInvoice(i)
+        );
         const filteredExpenses = rawExpenses.filter((e) => isDateInRange(e.expense_date || e.created_at));
 
         const rev = filteredInvoices.reduce((s, i) => s + (Number(i.client_amount) || Number(i.amount) || 0), 0);
         const cost = filteredInvoices.reduce((s, i) => s + (Number(i.vendor_payable) || Number(i.purchasing_price) || 0), 0);
         const gp = rev - cost;
         const exp = filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-        const ref = 0; // refunds in period
+        const ref = rawRefunds
+          .filter(
+            (r) =>
+              isDateInRange(r.refund_date || r.created_at) &&
+              (!r.invoice_id || !voidedInvoiceIds.has(r.invoice_id))
+          )
+          .reduce(
+            (s, r) => s + (Number(r.client_refund_amount ?? r.refund_amount ?? r.amount) || 0),
+            0
+          );
         const net = gp - exp - ref;
 
         // Categorize expenses
@@ -683,14 +707,110 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
           expenseBreakdown,
         };
 
-        const accountsData: AccountSummaryRow[] = accounts.map((acc) => ({
-          account_name: acc.account_name || acc.name,
-          account_type: acc.account_type || acc.type || "Bank",
-          opening_balance: Number(acc.opening_balance) || 0,
-          total_debit: Number(acc.current_balance) || 0,
-          total_credit: 0,
-          closing_balance: Number(acc.current_balance) || 0,
-        }));
+        const accountsData: AccountSummaryRow[] = accounts.map((acc) => {
+          const accTx = rawTransactions.filter(
+            (t: any) =>
+              t.account_id === acc.id &&
+              !t.is_void &&
+              !t.is_reversed &&
+              !t.reversed_of &&
+              isDateInRange(t.date || t.created_at)
+          );
+          const debitIn = accTx.reduce(
+            (s: number, t: any) =>
+              s + (Number(t.debit) || (t.type === "payment_in" ? Number(t.amount) : 0)),
+            0
+          );
+          const creditOut = accTx.reduce(
+            (s: number, t: any) =>
+              s +
+              (Number(t.credit) ||
+                (t.type === "payment_out" || t.type === "expense" ? Number(t.amount) : 0)),
+            0
+          );
+          return {
+            account_name: acc.account_name || acc.name,
+            account_type: acc.account_type || acc.type || "Bank",
+            opening_balance: Number(acc.opening_balance) || 0,
+            total_debit: debitIn,
+            total_credit: creditOut,
+            closing_balance: Number(acc.current_balance) || 0,
+          };
+        });
+
+        const incomeMonthMap = new Map<
+          string,
+          { monthKey: string; month: string; revenue: number; cost: number; profit: number; count: number }
+        >();
+        filteredInvoices.forEach((inv: any) => {
+          const d = inv.invoice_date || inv.created_at || "";
+          if (!d) return;
+          const mKey = String(d).slice(0, 7);
+          let label = mKey;
+          if (/^\d{4}-\d{2}$/.test(mKey)) {
+            const [y, m] = mKey.split("-").map(Number);
+            const dt = new Date(y, m - 1, 1);
+            if (!Number.isNaN(dt.getTime())) {
+              label = format(dt, "MMM yyyy");
+            }
+          }
+          const curr = incomeMonthMap.get(mKey) || {
+            monthKey: mKey,
+            month: label,
+            revenue: 0,
+            cost: 0,
+            profit: 0,
+            count: 0,
+          };
+          const invRev = Number(inv.client_amount) || Number(inv.amount) || 0;
+          const invCost = Number(inv.vendor_payable) || Number(inv.purchasing_price) || 0;
+          curr.count += 1;
+          curr.revenue += invRev;
+          curr.cost += invCost;
+          curr.profit += Number(inv.profit) || invRev - invCost;
+          incomeMonthMap.set(mKey, curr);
+        });
+        const monthlyIncomeData: MonthlyFigureRow[] = Array.from(incomeMonthMap.values())
+          .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+          .map((m) => ({
+            month: m.month,
+            amount: m.revenue,
+            details: `${m.count} bookings | Cost: PKR ${m.cost.toLocaleString()} | Profit: PKR ${m.profit.toLocaleString()}`,
+          }));
+
+        const expenseMonthMap = new Map<
+          string,
+          { monthKey: string; month: string; amount: number; count: number }
+        >();
+        filteredExpenses.forEach((e: any) => {
+          const d = e.expense_date || e.created_at || "";
+          if (!d) return;
+          const mKey = String(d).slice(0, 7);
+          let label = mKey;
+          if (/^\d{4}-\d{2}$/.test(mKey)) {
+            const [y, m] = mKey.split("-").map(Number);
+            const dt = new Date(y, m - 1, 1);
+            if (!Number.isNaN(dt.getTime())) {
+              label = format(dt, "MMM yyyy");
+            }
+          }
+          const curr = expenseMonthMap.get(mKey) || {
+            monthKey: mKey,
+            month: label,
+            amount: 0,
+            count: 0,
+          };
+          curr.count += 1;
+          curr.amount += Number(e.amount) || 0;
+          expenseMonthMap.set(mKey, curr);
+        });
+        const monthlyExpensesData: MonthlyFigureRow[] = Array.from(expenseMonthMap.values())
+          .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+          .map((m) => ({
+            month: m.month,
+            amount: m.amount,
+            details: `${m.count} expense voucher${m.count === 1 ? "" : "s"}`,
+          }));
 
         const assetsDuesData: AssetDueRow[] = [
           ...accounts.map((acc) => ({
@@ -722,6 +842,8 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
           pnlData,
           accountsData,
           assetsDuesData,
+          monthlyIncomeData,
+          monthlyExpensesData,
         });
 
         const filename = `${sanitizeFilename(agencyName)}_Financial_${selectedFinSubReport}_${fromSlug}_to_${toSlug}.pdf`;
@@ -787,45 +909,22 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
             <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Date Range
             </Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <Select value={datePreset} onValueChange={(v) => handlePresetChange(v as DatePreset)}>
-                <SelectTrigger className="h-8 text-xs font-medium">
-                  <SelectValue placeholder="Select preset" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="today">Today</SelectItem>
-                  <SelectItem value="yesterday">Yesterday</SelectItem>
-                  <SelectItem value="this_month">This Month</SelectItem>
-                  <SelectItem value="last_month">Last Month</SelectItem>
-                  <SelectItem value="this_year">This Year</SelectItem>
-                  <SelectItem value="all">All Time</SelectItem>
-                  <SelectItem value="custom">Custom Range</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {datePreset === "custom" ? (
-                <>
-                  <Input
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => setFromDate(e.target.value)}
-                    className="h-8 text-xs"
-                    title="From Date"
-                  />
-                  <Input
-                    type="date"
-                    value={toDate}
-                    onChange={(e) => setToDate(e.target.value)}
-                    className="h-8 text-xs"
-                    title="To Date"
-                  />
-                </>
-              ) : (
-                <div className="sm:col-span-2 flex items-center px-3 py-1 bg-muted/40 rounded border text-muted-foreground text-[11px] font-mono truncate">
-                  <Calendar className="w-3.5 h-3.5 mr-1.5 shrink-0 text-slate-400" />
-                  {datePreset === "all" ? "All Time" : `${fromDate || "—"} to ${toDate || "—"}`}
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <DateRangeFilter
+                value={{
+                  preset: datePreset,
+                  customFrom: fromDate,
+                  customTo: toDate,
+                }}
+                defaultValue={{ preset: "this_month" }}
+                onChange={handleDateFilterChange}
+                triggerClassName="h-8 w-full sm:w-[165px]"
+                withinDialog
+              />
+              <div className="flex-1 flex items-center px-3 py-1.5 bg-muted/40 rounded border text-muted-foreground text-[11px] font-mono truncate">
+                <Calendar className="w-3.5 h-3.5 mr-1.5 shrink-0 text-slate-400" />
+                {datePreset === "all" ? "All Time" : `${fromDate || "—"} to ${toDate || "—"}`}
+              </div>
             </div>
             {isDateInvalid && (
               <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1">

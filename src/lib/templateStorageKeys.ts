@@ -26,12 +26,21 @@ export function isTemplateStorageKey(key: string): boolean {
   return (LEGACY_TEMPLATE_STORAGE_KEYS as readonly string[]).includes(key);
 }
 
+export function scopedTemplateStorageKey(
+  agencyId: string,
+  key: AgencyTemplateKey | string
+): string {
+  return `tams_agency_template:${agencyId}:${key}`;
+}
+
 export function templateSyncedMarkerKey(agencyId: string, key: string): string {
   return `${TEMPLATE_SYNC_PREFIX}${agencyId}:${key}`;
 }
 
-export function templatePendingMarkerKey(key: string): string {
-  return `${TEMPLATE_PENDING_PREFIX}${key}`;
+export function templatePendingMarkerKey(key: string, agencyId?: string | null): string {
+  return agencyId
+    ? `${TEMPLATE_PENDING_PREFIX}${agencyId}:${key}`
+    : `${TEMPLATE_PENDING_PREFIX}${key}`;
 }
 
 export function hasAnySyncedMarkerForKey(storage: SimpleStorageLike, key: string): boolean {
@@ -47,19 +56,15 @@ export function hasAnySyncedMarkerForKey(storage: SimpleStorageLike, key: string
   return false;
 }
 
-export function markTemplatePending(storage: SimpleStorageLike, key: string): void {
+export function markTemplatePending(
+  storage: SimpleStorageLike,
+  key: string,
+  agencyId?: string | null
+): void {
+  if (!agencyId) return;
   try {
-    storage.setItem(templatePendingMarkerKey(key), "1");
-    // Clear previous synced markers for this key until the new version is uploaded.
-    const suffix = `:${key}`;
-    const toRemove: string[] = [];
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (k && k.startsWith(TEMPLATE_SYNC_PREFIX) && k.endsWith(suffix)) {
-        toRemove.push(k);
-      }
-    }
-    toRemove.forEach((k) => storage.removeItem(k));
+    storage.setItem(templatePendingMarkerKey(key, agencyId), "1");
+    storage.removeItem(templateSyncedMarkerKey(agencyId, key));
   } catch {
     // Ignore storage quota / privacy errors
   }
@@ -71,6 +76,7 @@ export function markTemplateSynced(
   key: string
 ): void {
   try {
+    storage.removeItem(templatePendingMarkerKey(key, agencyId));
     storage.removeItem(templatePendingMarkerKey(key));
     storage.setItem(templateSyncedMarkerKey(agencyId, key), "1");
   } catch {
@@ -79,8 +85,8 @@ export function markTemplateSynced(
 }
 
 /**
- * Logout/cache cleanup must NEVER erase templates or pending flags that have not
- * yet been uploaded to `agency_templates`.
+ * Logout/cache cleanup must NEVER erase agency-scoped pending templates,
+ * while always removing unscoped legacy keys so they cannot bleed across agencies.
  */
 export function shouldPreserveStorageKeyOnClear(
   key: string,
@@ -92,23 +98,35 @@ export function shouldPreserveStorageKeyOnClear(
     return true;
   }
 
+  // Never preserve unscoped legacy template/logo keys.
+  if (isTemplateStorageKey(key)) {
+    return false;
+  }
+
   if (key.startsWith(TEMPLATE_PENDING_PREFIX)) {
-    const baseKey = key.slice(TEMPLATE_PENDING_PREFIX.length);
-    return storage.getItem(key) === "1" && storage.getItem(baseKey) !== null;
+    const rest = key.slice(TEMPLATE_PENDING_PREFIX.length);
+    const colonIdx = rest.indexOf(":");
+    // Unscoped `tams_template_pending:<key>` must be removed on logout.
+    if (colonIdx <= 0) return false;
+    const agencyId = rest.slice(0, colonIdx);
+    const templateKey = rest.slice(colonIdx + 1);
+    return (
+      storage.getItem(key) === "1" &&
+      storage.getItem(scopedTemplateStorageKey(agencyId, templateKey)) !== null
+    );
+  }
+
+  if (key.startsWith("tams_agency_template:")) {
+    const rest = key.slice("tams_agency_template:".length);
+    const colonIdx = rest.indexOf(":");
+    if (colonIdx <= 0) return false;
+    const agencyId = rest.slice(0, colonIdx);
+    const templateKey = rest.slice(colonIdx + 1);
+    return storage.getItem(templatePendingMarkerKey(templateKey, agencyId)) === "1";
   }
 
   if (key.startsWith(TEMPLATE_SYNC_PREFIX)) {
     return true;
-  }
-
-  if (isTemplateStorageKey(key)) {
-    const rawValue = storage.getItem(key);
-    if (rawValue === null || rawValue === "") {
-      return false;
-    }
-    const explicitlyPending = storage.getItem(templatePendingMarkerKey(key)) === "1";
-    const syncedAlready = hasAnySyncedMarkerForKey(storage, key);
-    return explicitlyPending || !syncedAlready;
   }
 
   return false;

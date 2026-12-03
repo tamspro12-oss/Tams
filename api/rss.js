@@ -1,8 +1,6 @@
 import { ALL_BUILTIN_SERVER_POSTS } from "./_blog-data.js";
 
 const PRODUCTION_ORIGIN = "https://tamspro.online";
-const FALLBACK_SUPABASE_URL = "https://mwpbschzwjxeioyrzskv.supabase.co";
-const FALLBACK_SUPABASE_KEY = "sb_publishable_0sFy40NHfnRGnNz07iOF7g_lRqo6_hf";
 
 function escapeXml(value) {
   return String(value ?? "")
@@ -83,15 +81,21 @@ export function buildRssXml(publishedPosts = [], origin = PRODUCTION_ORIGIN) {
 
 async function fetchPublishedPostsForRss() {
   const supabaseUrl = (
-    process.env.VITE_SUPABASE_URL ||
     process.env.SUPABASE_URL ||
-    FALLBACK_SUPABASE_URL
+    process.env.VITE_SUPABASE_URL ||
+    ""
   ).replace(/\/+$/, "");
   const supabaseKey =
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_ANON_KEY ||
-    FALLBACK_SUPABASE_KEY;
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    "";
+
+  if (!supabaseUrl || !supabaseKey) {
+    console.warn("[TAMS RSS] Supabase env vars missing; returning built-in posts only.");
+    return [];
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);

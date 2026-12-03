@@ -29,11 +29,11 @@ import {
   formatDrCrAmount,
   getDrCrLabelForParty,
   resolveLedgerFilterDates,
-  type LedgerDatePreset,
   type LedgerTypeFilter,
   type PartyLedgerEntry,
   type PartyLedgerPartyInput,
 } from "@/lib/partyLedger";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
 import {
   AlertCircle,
   FileText,
@@ -62,9 +62,7 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
 }) => {
   const { ledger, isLoading, isError, refetch } = usePartyLedger(party);
 
-  const [datePreset, setDatePreset] = useState<LedgerDatePreset>("all");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: "all" });
   const [typeFilter, setTypeFilter] = useState<LedgerTypeFilter>("all");
   const [referenceSearch, setReferenceSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
@@ -85,17 +83,17 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
   // Reset pagination when filters change
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [datePreset, customFrom, customTo, typeFilter, referenceSearch]);
+  }, [dateFilter, typeFilter, referenceSearch]);
 
   const filtered = useMemo(() => {
     return filterPartyLedgerRows(ledger, {
-      datePreset,
-      customFrom,
-      customTo,
+      datePreset: dateFilter.preset,
+      customFrom: dateFilter.customFrom,
+      customTo: dateFilter.customTo,
       typeFilter,
       referenceSearch,
     });
-  }, [ledger, datePreset, customFrom, customTo, typeFilter, referenceSearch]);
+  }, [ledger, dateFilter, typeFilter, referenceSearch]);
 
   const visibleRows = useMemo(
     () => filtered.rowsNewestFirst.slice(0, visibleLimit),
@@ -106,18 +104,18 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
 
   // Compute initial custom dates for Send Statement dialog if a ledger date filter is active
   const statementPrefillDates = useMemo(() => {
-    if (datePreset === "custom") {
-      return { from: customFrom, to: customTo };
+    if (dateFilter.preset === "custom") {
+      return { from: dateFilter.customFrom || "", to: dateFilter.customTo || "" };
     }
-    if (datePreset !== "all") {
-      const resolved = resolveLedgerFilterDates(datePreset);
+    if (dateFilter.preset !== "all") {
+      const resolved = resolveLedgerFilterDates(dateFilter.preset);
       return {
         from: resolved.fromDate || "",
         to: resolved.toDate || "",
       };
     }
     return { from: "", to: "" };
-  }, [datePreset, customFrom, customTo]);
+  }, [dateFilter]);
 
   // Match exact main-list DR/CR formatting for Current Net Balance
   const storedBal = Number(party.current_balance) || 0;
@@ -131,13 +129,11 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
     party.type === "vendor" ? "Vendor" : party.type === "both" ? "Both" : "Client";
 
   const hasActiveFilters =
-    datePreset !== "all" || typeFilter !== "all" || referenceSearch.trim().length > 0;
+    dateFilter.preset !== "all" || typeFilter !== "all" || referenceSearch.trim().length > 0;
   const totalLedgerEntriesCount = ledger?.entriesNewestFirst?.length ?? 0;
 
   const resetFilters = () => {
-    setDatePreset("all");
-    setCustomFrom("");
-    setCustomTo("");
+    setDateFilter({ preset: "all" });
     setTypeFilter("all");
     setReferenceSearch("");
   };
@@ -268,21 +264,13 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
           )}
         </div>
 
-        <Select
-          value={datePreset}
-          onValueChange={(val) => setDatePreset(val as LedgerDatePreset)}
-        >
-          <SelectTrigger className="h-8 w-full sm:w-[140px] text-xs">
-            <SelectValue placeholder="Date range" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All dates</SelectItem>
-            <SelectItem value="this_month">This month</SelectItem>
-            <SelectItem value="last_month">Last month</SelectItem>
-            <SelectItem value="last_3_months">Last 3 months</SelectItem>
-            <SelectItem value="custom">Custom range</SelectItem>
-          </SelectContent>
-        </Select>
+        <DateRangeFilter
+          value={dateFilter}
+          onChange={setDateFilter}
+          defaultValue={{ preset: "all" }}
+          triggerClassName="h-8"
+          withinDialog
+        />
 
         <Select
           value={typeFilter}
@@ -297,26 +285,6 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
             <SelectItem value="payments">Payments</SelectItem>
           </SelectContent>
         </Select>
-
-        {datePreset === "custom" && (
-          <div className="flex items-center gap-1.5 w-full sm:w-auto">
-            <Input
-              type="date"
-              aria-label="From date"
-              value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
-              className="h-8 text-xs flex-1 sm:w-[130px]"
-            />
-            <span className="text-xs text-muted-foreground">to</span>
-            <Input
-              type="date"
-              aria-label="To date"
-              value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
-              className="h-8 text-xs flex-1 sm:w-[130px]"
-            />
-          </div>
-        )}
       </div>
 
       {/* Ledger Body: Loading / Error / Empty / Table + Mobile Cards */}

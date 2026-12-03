@@ -56,7 +56,7 @@ export function useAgencyBranding() {
       });
     } catch {
       return (
-        query.data ??
+        (query.data && query.data.agencyId === resolvedAgencyId ? query.data : null) ??
         resolveAgencyBrandingFromRecords({
           agencyId: resolvedAgencyId,
           signupAgencyName: agency?.name,

@@ -156,21 +156,12 @@ export function useCashBankEntries() {
   });
 
   const updateEntry = useMutation({
-    mutationFn: async ({
-      id,
-      ...entry
-    }: { id: string } & Partial<
+    mutationFn: async (_payload: { id: string } & Partial<
       Omit<CashBankEntry, 'id' | 'agency_id' | 'created_at' | 'updated_at' | 'transaction_id'>
     >) => {
-      const { data, error } = await supabase
-        .from('cash_bank_entries')
-        .update({ ...entry, updated_at: new Date().toISOString() })
-        .eq('id', id)
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
+      throw new Error(
+        'Editing cash/bank entries directly is disabled to preserve ledger integrity. Please delete this entry and re-enter it.'
+      );
     },
     onSuccess: () => {
       refreshAffectedFinancialQueries(queryClient, 'cash_bank', agencyId);

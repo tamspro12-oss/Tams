@@ -155,41 +155,9 @@ export function VendorPaymentDialog({ vendor, open, onOpenChange }: VendorPaymen
           },
           {
             legacyFallback: async () => {
-              await addPaymentHistory.mutateAsync({
-                vendor_id: vendor.id,
-                agency_id: agency.id,
-                payment_amount: additionalPayment,
-                payment_type: paymentType,
-                payment_date: todayYmd,
-                notes: noteText,
-                payment_mode: paymentMode,
-                bank_name: paymentMode === "bank" ? bankName : null,
-              });
-
-              await updateVendor.mutateAsync({
-                id: vendor.id,
-                vendor: {
-                  amount_paid: newTotalPaid,
-                  payment_status: paymentStatus,
-                },
-              });
-
-              try {
-                await supabase.from("transactions").insert({
-                  agency_id: agency.id,
-                  date: todayYmd,
-                  type: "payment_out",
-                  party_id: vendor.id,
-                  party_type: "vendor",
-                  debit: 0,
-                  credit: additionalPayment,
-                  method: paymentMode || "cash",
-                  notes: noteText,
-                });
-              } catch (err) {
-                console.warn("Unified transactions sync notice:", err);
-              }
-              return { ok: true };
+              throw new Error(
+                "Atomic vendor payout RPC is unavailable. Please run the latest database migrations or contact support."
+              );
             },
           }
         );

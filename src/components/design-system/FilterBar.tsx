@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
-import { Search, X, Calendar as CalendarIcon, RotateCcw } from "lucide-react";
+import { Search, X, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,9 +10,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DateRangeFilter, type DateRangePreset } from "@/components/DateRangeFilter";
 
 export interface FilterState {
-  dateRange: "today" | "this_month" | "last_month" | "custom" | "all";
+  dateRange: DateRangePreset;
   startDate?: string;
   endDate?: string;
   partyId?: string; // specific client/vendor ID or "all"
@@ -106,41 +107,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
 
         {/* Date Filter */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-1.5 shrink-0">
-          <Select
-            value={filters.dateRange}
-            onValueChange={(val: any) => update({ dateRange: val })}
-          >
-            <SelectTrigger className="h-11 md:h-9 w-full md:w-[120px] text-sm md:text-xs font-medium border-slate-200 dark:border-slate-700">
-              <CalendarIcon className="w-3.5 h-3.5 mr-1 text-slate-400" />
-              <SelectValue placeholder="Date" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="today">Today</SelectItem>
-              <SelectItem value="this_month">This Month</SelectItem>
-              <SelectItem value="last_month">Last Month</SelectItem>
-              <SelectItem value="custom">Custom</SelectItem>
-              <SelectItem value="all">All Time</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {filters.dateRange === "custom" && (
-            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-1.5 md:gap-1 w-full md:w-auto">
-              <Input
-                type="date"
-                value={filters.startDate || ""}
-                onChange={(e) => update({ startDate: e.target.value })}
-                className="h-11 md:h-9 w-full md:w-[125px] text-base md:text-xs px-2"
-              />
-              <span className="text-xs text-slate-400 hidden md:inline">to</span>
-              <Input
-                type="date"
-                value={filters.endDate || ""}
-                onChange={(e) => update({ endDate: e.target.value })}
-                className="h-11 md:h-9 w-full md:w-[125px] text-base md:text-xs px-2"
-              />
-            </div>
-          )}
+        <div className="shrink-0">
+          <DateRangeFilter
+            value={{
+              preset: filters.dateRange,
+              customFrom: filters.startDate,
+              customTo: filters.endDate,
+            }}
+            defaultValue={{ preset: "this_month" }}
+            onChange={(next) =>
+              update({
+                dateRange: next.preset,
+                startDate: next.customFrom,
+                endDate: next.customTo,
+              })
+            }
+            triggerClassName="h-11 md:h-9 border-slate-200 dark:border-slate-700"
+          />
         </div>
 
         {/* Party Filter */}

@@ -28,7 +28,7 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
   const [nextBackupDate, setNextBackupDate] = useState<string | null>(null);
 
   // Check if File System Access API is supported
-  const isSupported = 'showDirectoryPicker' in window;
+  const isSupported = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
   // Load settings from localStorage on mount
   useEffect(() => {
@@ -120,7 +120,7 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
   };
 
   const performBackup = async (isAutoBackup: boolean = false) => {
-    if (!selectedFolder) {
+    if (isSupported && !selectedFolder) {
       if (!isAutoBackup) {
         toast({
           title: "No Folder Selected",
@@ -128,6 +128,10 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
           variant: "destructive",
         });
       }
+      return;
+    }
+
+    if (!isSupported && isAutoBackup) {
       return;
     }
 
@@ -143,44 +147,50 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
     setIsBackingUp(true);
 
     try {
-      // Fetch all data from Supabase (canonical + legacy tables)
-      const [
-        clientsRes,
-        bookingsRes,
-        expensesRes,
-        vendorsRes,
-        queriesRes,
-        invoicesRes,
-        vouchersRes,
-        partiesRes,
-        transactionsRes,
-        accountsRes,
-      ] = await Promise.all([
-        supabase.from("clients").select("*").eq("agency_id", agency.id),
-        supabase.from("bookings").select("*").eq("agency_id", agency.id),
-        supabase.from("expenses").select("*").eq("agency_id", agency.id),
-        supabase.from("vendors").select("*").eq("agency_id", agency.id),
-        supabase.from("queries").select("*").eq("agency_id", agency.id),
-        (supabase as any).from("booking_invoices").select("*").eq("agency_id", agency.id),
-        (supabase as any).from("payment_vouchers").select("*").eq("agency_id", agency.id),
-        (supabase as any).from("parties").select("*").eq("agency_id", agency.id),
-        (supabase as any).from("transactions").select("*").eq("agency_id", agency.id),
-        (supabase as any).from("accounts").select("*").eq("agency_id", agency.id),
-      ]);
+      const tableNames = [
+        "clients",
+        "bookings",
+        "expenses",
+        "vendors",
+        "queries",
+        "booking_invoices",
+        "payment_vouchers",
+        "parties",
+        "transactions",
+        "accounts",
+        "refunds",
+        "quotations",
+        "vouchers",
+        "reminders",
+        "reminder_settings",
+        "agency_banks",
+        "opening_balances",
+        "cash_bank_entries",
+        "agency_templates",
+        "document_edit_history",
+      ] as const;
 
-      const firstError =
-        clientsRes.error ||
-        bookingsRes.error ||
-        expensesRes.error ||
-        vendorsRes.error ||
-        queriesRes.error ||
-        invoicesRes.error ||
-        vouchersRes.error ||
-        partiesRes.error ||
-        transactionsRes.error ||
-        accountsRes.error;
-      if (firstError) {
-        throw firstError;
+      const results = await Promise.all(
+        tableNames.map(async (table) => {
+          try {
+            const { data, error } = await (supabase as any)
+              .from(table)
+              .select("*")
+              .eq("agency_id", agency.id);
+            return { table, data: data || [], error: error ? error.message || String(error) : null };
+          } catch (err: any) {
+            return { table, data: [], error: err?.message || String(err) };
+          }
+        })
+      );
+
+      const tableData: Record<string, any[]> = {};
+      const errors: Record<string, string> = {};
+      for (const res of results) {
+        tableData[res.table] = res.data;
+        if (res.error) {
+          errors[res.table] = res.error;
+        }
       }
 
       // Create backup object
@@ -190,34 +200,55 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
         agencyId: agency.id,
         agencyName: agency.name,
         data: {
-          clients: clientsRes.data || [],
-          bookings: bookingsRes.data || [],
-          expenses: expensesRes.data || [],
-          vendors: vendorsRes.data || [],
-          queries: queriesRes.data || [],
-          booking_invoices: invoicesRes.data || [],
-          payment_vouchers: vouchersRes.data || [],
-          parties: partiesRes.data || [],
-          transactions: transactionsRes.data || [],
-          accounts: accountsRes.data || [],
+          clients: tableData.clients,
+          bookings: tableData.bookings,
+          expenses: tableData.expenses,
+          vendors: tableData.vendors,
+          queries: tableData.queries,
+          booking_invoices: tableData.booking_invoices,
+          payment_vouchers: tableData.payment_vouchers,
+          parties: tableData.parties,
+          transactions: tableData.transactions,
+          accounts: tableData.accounts,
+          refunds: tableData.refunds,
+          quotations: tableData.quotations,
+          vouchers: tableData.vouchers,
+          reminders: tableData.reminders,
+          reminder_settings: tableData.reminder_settings,
+          agency_banks: tableData.agency_banks,
+          opening_balances: tableData.opening_balances,
+          cash_bank_entries: tableData.cash_bank_entries,
+          agency_templates: tableData.agency_templates,
+          document_edit_history: tableData.document_edit_history,
         },
         metadata: {
-          clientCount: clientsRes.data?.length || 0,
-          bookingCount: bookingsRes.data?.length || 0,
-          expenseCount: expensesRes.data?.length || 0,
-          vendorCount: vendorsRes.data?.length || 0,
-          queryCount: queriesRes.data?.length || 0,
-          invoiceCount: invoicesRes.data?.length || 0,
-          voucherCount: vouchersRes.data?.length || 0,
-          partyCount: partiesRes.data?.length || 0,
-          transactionCount: transactionsRes.data?.length || 0,
-          accountCount: accountsRes.data?.length || 0,
+          clientCount: tableData.clients.length,
+          bookingCount: tableData.bookings.length,
+          expenseCount: tableData.expenses.length,
+          vendorCount: tableData.vendors.length,
+          queryCount: tableData.queries.length,
+          invoiceCount: tableData.booking_invoices.length,
+          voucherCount: tableData.payment_vouchers.length,
+          partyCount: tableData.parties.length,
+          transactionCount: tableData.transactions.length,
+          accountCount: tableData.accounts.length,
+          refundCount: tableData.refunds.length,
+          quotationCount: tableData.quotations.length,
+          legacyVoucherCount: tableData.vouchers.length,
+          reminderCount: tableData.reminders.length,
+          reminderSettingsCount: tableData.reminder_settings.length,
+          agencyBankCount: tableData.agency_banks.length,
+          openingBalanceCount: tableData.opening_balances.length,
+          cashBankEntryCount: tableData.cash_bank_entries.length,
+          agencyTemplateCount: tableData.agency_templates.length,
+          documentEditHistoryCount: tableData.document_edit_history.length,
         },
         settings: {
           agencyName: agency.name,
           agencyPhone: agency.phone_number,
           agencyEmail: agency.email,
         },
+        ...(Object.keys(errors).length > 0 ? { errors } : {}),
       };
 
       // Create file name
@@ -226,11 +257,24 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
       // Create JSON content
       const content = JSON.stringify(backupData, null, 2);
       
-      // Write to selected folder using File System Access API
-      const fileHandle = await selectedFolder.getFileHandle(fileName, { create: true });
-      const writable = await fileHandle.createWritable();
-      await writable.write(content);
-      await writable.close();
+      if (selectedFolder) {
+        // Write to selected folder using File System Access API
+        const fileHandle = await selectedFolder.getFileHandle(fileName, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+      } else {
+        // Fallback Blob download when File System Access API is unavailable
+        const blob = new Blob([content], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
 
       // Update last backup timestamp
       const now = new Date();
@@ -242,11 +286,22 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
       const next = calculateNextBackupDate(now, autoBackupFrequency);
       setNextBackupDate(next.toISOString());
 
+      const errorCount = Object.keys(errors).length;
       if (!isAutoBackup) {
-        toast({
-          title: "Backup Successful",
-          description: `Backup saved to ${folderName}/${fileName}`,
-        });
+        if (errorCount > 0) {
+          toast({
+            title: "Backup Completed with Warnings",
+            description: `Saved ${fileName}, but ${errorCount} table(s) failed to export.`,
+            variant: "destructive",
+          });
+        } else {
+          toast({
+            title: "Backup Successful",
+            description: selectedFolder
+              ? `Backup saved to ${folderName}/${fileName}`
+              : `Backup downloaded as ${fileName}`,
+          });
+        }
       }
     } catch (error: any) {
       console.error("Backup error:", error);
@@ -325,10 +380,10 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
           </CardHeader>
           <CardContent className="p-4 pt-1 space-y-3 flex-1 flex flex-col justify-between">
             {!isSupported && (
-              <Alert variant="destructive" className="py-2 text-xs">
+              <Alert className="py-2 text-xs">
                 <AlertCircle className="h-3.5 w-3.5" />
                 <AlertDescription className="text-xs">
-                  Folder selection is not supported on this browser.
+                  Folder selection is not supported on this browser. Click Backup Now to download the backup file directly.
                 </AlertDescription>
               </Alert>
             )}
@@ -357,7 +412,7 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
               <Button
                 onClick={handleBackupNow}
                 size="sm"
-                disabled={!selectedFolder || isBackingUp || !isSupported}
+                disabled={isBackingUp || (isSupported && !selectedFolder)}
                 className="h-9 text-xs rounded-lg gap-1.5 font-semibold"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -398,6 +453,14 @@ export function ManualLocalBackup({ quotaCard }: ManualLocalBackupProps = {}) {
           </div>
         </CardHeader>
         <CardContent className="p-4 pt-1">
+          {autoBackupEnabled && !selectedFolder && (
+            <Alert variant="destructive" className="mb-3 py-2 text-xs">
+              <AlertCircle className="h-3.5 w-3.5" />
+              <AlertDescription className="text-xs">
+                Auto Backup is enabled, but your browser requires re-selecting the backup folder after a page reload. Choose a folder above to resume automatic backups.
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-lg border bg-muted/30">
             {/* Backup frequency selector */}
             <div className="flex items-center gap-2">

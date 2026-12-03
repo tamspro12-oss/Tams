@@ -165,6 +165,11 @@ export function generateVoucherPdf(v: Voucher, opts: VoucherPdfOptions = {}) {
   }
 
   // Service Details Section based on Voucher Type (only non-empty fields)
+  const formatSafeDate = (val: string, fmt: string) => {
+    const d = new Date(val);
+    return !Number.isNaN(d.getTime()) ? format(d, fmt) : String(val);
+  };
+
   if (v.voucher_type === "Umrah") {
     const umrahRows: string[][] = [];
     if (v.package_name) umrahRows.push(["Package Name", v.package_name]);
@@ -228,8 +233,8 @@ export function generateVoucherPdf(v: Voucher, opts: VoucherPdfOptions = {}) {
     const hotelRows: string[][] = [];
     if (v.hotel_name) hotelRows.push(["Hotel Name", v.hotel_name]);
     if (v.city) hotelRows.push(["Location / City", v.city]);
-    if (v.check_in) hotelRows.push(["Check-In Date", format(new Date(v.check_in), "dd MMM yyyy")]);
-    if (v.check_out) hotelRows.push(["Check-Out Date", format(new Date(v.check_out), "dd MMM yyyy")]);
+    if (v.check_in) hotelRows.push(["Check-In Date", formatSafeDate(v.check_in, "dd MMM yyyy")]);
+    if (v.check_out) hotelRows.push(["Check-Out Date", formatSafeDate(v.check_out, "dd MMM yyyy")]);
     if (v.nights) hotelRows.push(["Duration", `${v.nights} Night(s)`]);
     if (v.room_type) {
       hotelRows.push([
@@ -273,10 +278,10 @@ export function generateVoucherPdf(v: Voucher, opts: VoucherPdfOptions = {}) {
     if (v.flight_class) flightRows.push(["Cabin Class", v.flight_class]);
     if (v.baggage) flightRows.push(["Baggage Allowance", v.baggage]);
     if (v.departure_date) {
-      flightRows.push(["Departure", format(new Date(v.departure_date), "dd MMM yyyy HH:mm")]);
+      flightRows.push(["Departure", formatSafeDate(v.departure_date, "dd MMM yyyy HH:mm")]);
     }
     if (v.arrival_date) {
-      flightRows.push(["Arrival", format(new Date(v.arrival_date), "dd MMM yyyy HH:mm")]);
+      flightRows.push(["Arrival", formatSafeDate(v.arrival_date, "dd MMM yyyy HH:mm")]);
     }
 
     if (flightRows.length > 0) {
@@ -387,6 +392,11 @@ export function generateVoucherWhatsAppText(v: Voucher, agencyName = "Travel Age
   if (v.passenger_passport) {
     lines.push(`Passport: ${v.passenger_passport}`);
   }
+
+  const formatSafeDate = (val: string, fmt: string) => {
+    const d = new Date(val);
+    return !Number.isNaN(d.getTime()) ? format(d, fmt) : String(val);
+  };
 
   if (v.voucher_type === "Umrah") {
     if (v.makkah_hotel || v.hotel_name) {

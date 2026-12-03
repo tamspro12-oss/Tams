@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { FileText, Save, Eye, Upload, Image as ImageIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { toast as sonnerToast } from "sonner";
 import { useAgency } from "@/hooks/useAgency";
 import { useAuth } from "@/hooks/useAuth";
 import { loadAgencyTemplate, saveAgencyTemplate } from "@/lib/agencyTemplates";
@@ -112,11 +113,15 @@ export function BookingTemplateDesigner() {
           updatedAt: new Date().toISOString(),
         };
         const res = await saveAgencyTemplate("booking_template", template, agency?.id);
-        if (res.ok) {
+        if (res.ok && res.savedToDb) {
           toast({
             title: "Logo updated",
             description: "Agency logo synced to Booking, Invoice, Vouchers, Quotations & all PDFs.",
           });
+        } else if (res.ok && !res.savedToDb) {
+          sonnerToast.warning("Logo saved on this device only. It could not be saved to the cloud, please try again.");
+        } else {
+          sonnerToast.error(res.errorMessage || "Failed to save logo. Please try again.");
         }
       }
     };

@@ -66,11 +66,22 @@ import {
 
 export type { ServiceType, TripType };
 
+function normalizePrefillService(raw?: unknown): ServiceType {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val.includes("umrah")) return "Umrah";
+  if (val.includes("visa")) return "Visa";
+  if (val.includes("insurance")) return "Insurance";
+  if (val.includes("hotel")) return "Hotel";
+  if (val.includes("other")) return "Other";
+  return "Ticket";
+}
+
 interface BookingInvoiceFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
   editingInvoice?: any | null;
+  prefill?: Record<string, any> | null;
 }
 
 export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
@@ -78,6 +89,7 @@ export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
   onOpenChange,
   onSuccess,
   editingInvoice,
+  prefill,
 }) => {
   const { parties } = useParties();
   const { data: agency } = useAgency();
@@ -93,6 +105,7 @@ export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
   const formRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef<boolean>(false);
   const requestIdRef = useRef<string>(createRequestId());
+  const prefillPartyResolvedRef = useRef<boolean>(false);
 
   // Top Row: Date, Service Type, Client, Vendor
   const [invoiceDate, setInvoiceDate] = useState<string>(
@@ -243,33 +256,85 @@ export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
     }
 
     setInvoiceDate(getTodayDateString());
-    setService("Ticket");
-    setPartyId("");
+    const nextService = prefill ? normalizePrefillService(prefill.travel_type || prefill.service) : "Ticket";
+    setService(nextService);
+
+    prefillPartyResolvedRef.current = false;
+    const prefillName = String(prefill?.name || prefill?.client_name || "").trim();
+    if (prefill?.party_id) {
+      setPartyId(String(prefill.party_id));
+      prefillPartyResolvedRef.current = true;
+    } else {
+      setPartyId("");
+    }
+
     setVendorId("");
-    setContactNumber("");
-    setEmail("");
+    setContactNumber(String(prefill?.contact_number || prefill?.phone || ""));
+    setEmail(String(prefill?.email || ""));
     setSelectedBank("");
-    setServiceDetails(createDefaultServiceDetails());
-    setPassengers([createDefaultPassenger()]);
-    setVendorPayable("0");
-    setTotalAmount("0");
+
+    const baseDetails = createDefaultServiceDetails();
+    if (prefill?.flight_date) {
+      baseDetails.flightDate = String(prefill.flight_date).slice(0, 10);
+      if (nextService === "Umrah") {
+        baseDetails.umrahFlightDate = String(prefill.flight_date).slice(0, 10);
+      }
+    }
+    if (prefill?.return_date) {
+      baseDetails.returnDate = String(prefill.return_date).slice(0, 10);
+      if (nextService === "Umrah") {
+        baseDetails.umrahReturnDate = String(prefill.return_date).slice(0, 10);
+      }
+    }
+    setServiceDetails(baseDetails);
+
+    const groupSize = Math.min(Math.max(Number(prefill?.group_size) || 1, 1), 20);
+    const initialPassengers = Array.from({ length: groupSize }, (_, idx) => {
+      const p = createDefaultPassenger();
+      if (idx === 0 && prefillName) p.name = prefillName;
+      return p;
+    });
+    setPassengers(initialPassengers);
+
+    setVendorPayable(
+      Number(prefill?.purchasing_price) > 0 ? String(prefill?.purchasing_price) : "0"
+    );
+    setTotalAmount(
+      Number(prefill?.selling_price) > 0 ? String(prefill?.selling_price) : "0"
+    );
     setAmountPaid("0");
     setVendorAmountPaid("");
     setRemainingDueDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
     setPaymentMode("cash");
-    setNotes("");
+    setNotes(prefill?.notes ? String(prefill.notes) : "");
     setEditReason("");
     setInitialEditSnapshot(null);
     setIsManualInvoiceNo(false);
     setManualInvoiceNo("");
     fetchNextInvoiceNo();
-  }, [open, editingInvoice]);
+  }, [open, editingInvoice, prefill]);
 
   // Filter clients and vendors
   const clientsList = useMemo(
     () => parties.filter((p) => p.type === "client" || p.type === "both"),
     [parties]
   );
+
+  // Resolve prefilled party name once parties finish loading
+  useEffect(() => {
+    if (!open || editingInvoice?.id || !prefill || prefillPartyResolvedRef.current || partyId) {
+      return;
+    }
+    const targetName = String(prefill.name || prefill.client_name || "").trim().toLowerCase();
+    if (!targetName || clientsList.length === 0) return;
+    const matched = clientsList.find((p) => p.name.trim().toLowerCase() === targetName);
+    if (matched) {
+      prefillPartyResolvedRef.current = true;
+      setPartyId(matched.id);
+      if (matched.phone && !contactNumber) setContactNumber(matched.phone);
+      if (matched.email && !email) setEmail(matched.email);
+    }
+  }, [open, editingInvoice?.id, prefill, partyId, clientsList, contactNumber, email]);
   const vendorsList = useMemo(
     () => parties.filter((p) => p.type === "vendor" || p.type === "both"),
     [parties]
@@ -648,6 +713,9 @@ export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
       onSuccess: (data) => {
         const assignedInvoiceNo =
           data?.invoice_no || (isManualInvoiceNo ? manualInvoiceNo.trim() : autoInvoiceNo);
+        const savedInvoiceId = data?.invoice_id || data?.id || null;
+        const sourceQueryId = prefill?.converted_from_query_id || null;
+        const sourceQuoteId = prefill?.converted_from_quote_id || null;
         const confirmationSnapshot = downloadConfirmation ? getPdfData(assignedInvoiceNo) : null;
         const invoiceSnapshot = downloadInvoice ? getPdfData(assignedInvoiceNo) : null;
 
@@ -661,6 +729,34 @@ export const BookingInvoiceForm: React.FC<BookingInvoiceFormProps> = ({
 
         // Refresh only affected queries and generate optional PDFs in background
         runBackgroundTask("booking-invoice-post-save", async () => {
+          if (savedInvoiceId && agencyIdForRefresh) {
+            if (sourceQueryId) {
+              const { error: qErr } = await (supabase as any)
+                .from("queries")
+                .update({ converted_invoice_id: savedInvoiceId })
+                .eq("id", sourceQueryId)
+                .eq("agency_id", agencyIdForRefresh);
+              if (qErr) {
+                console.warn("Could not update converted_invoice_id on query:", qErr);
+                toast.warning("Invoice saved, but could not link back to the source query.");
+              } else {
+                queryClient.invalidateQueries({ queryKey: ["queries"] });
+              }
+            }
+            if (sourceQuoteId) {
+              const { error: qtErr } = await (supabase as any)
+                .from("quotations")
+                .update({ converted_invoice_id: savedInvoiceId })
+                .eq("id", sourceQuoteId)
+                .eq("agency_id", agencyIdForRefresh);
+              if (qtErr) {
+                console.warn("Could not update converted_invoice_id on quotation:", qtErr);
+                toast.warning("Invoice saved, but could not link back to the source quotation.");
+              } else {
+                queryClient.invalidateQueries({ queryKey: ["quotations"] });
+              }
+            }
+          }
           refreshAffectedFinancialQueries(queryClient, "invoice", agencyIdForRefresh);
           if (confirmationSnapshot || invoiceSnapshot) {
             const latestBranding = await getBrandingAsync().catch(() => branding);

@@ -55,9 +55,9 @@ import {
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
 import {
-  DatePresetFilter,
-  type DatePresetFilterValue,
-} from "@/components/leads-quotes/DatePresetFilter";
+  DateRangeFilter,
+  type DateRangeFilterValue,
+} from "@/components/DateRangeFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 import { cn } from "@/lib/utils";
 import { CopyValue } from "@/components/ui/CopyValue";
@@ -89,7 +89,7 @@ export default function Quotations() {
   const [search, setSearch] = useState("");
   const [filterService, setFilterService] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [dateFilter, setDateFilter] = useState<DatePresetFilterValue>({
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
@@ -218,6 +218,34 @@ export default function Quotations() {
     });
   }, [dateFilteredQuotations, filterService, filterStatus, search, isQuotationExpired]);
 
+  // Status-only change: send the FULL current row so save_quotation_atomic
+  // (which overwrites omitted fields with NULL) keeps every existing value.
+  const buildStatusUpdate = (q: Quotation, status: Status) => ({
+    id: q.id,
+    quotation_number: q.quotation_number,
+    quotation_date: q.quotation_date,
+    valid_until: q.valid_until,
+    service_type: q.service_type,
+    client_name: q.client_name,
+    client_email: q.client_email,
+    client_phone: q.client_phone,
+    client_id: q.client_id,
+    agent_id: q.agent_id,
+    title: q.title,
+    description: q.description,
+    items: q.items,
+    subtotal: q.subtotal,
+    discount: q.discount,
+    tax: q.tax,
+    total: q.total,
+    currency: q.currency,
+    notes: q.notes,
+    terms: q.terms,
+    source: q.source,
+    source_ref: q.source_ref,
+    status,
+  });
+
   // Action handlers
   const handleDownload = async (q: Quotation) => {
     const branding = await getBrandingAsync();
@@ -255,7 +283,7 @@ export default function Quotations() {
       },
       onSentSuccess: () => {
         if (q.status === "draft") {
-          updateQuotation.mutate({ id: q.id, status: "sent" });
+          updateQuotation.mutate(buildStatusUpdate(q, "sent"));
         }
       },
     });
@@ -264,7 +292,7 @@ export default function Quotations() {
   const handleConvertToBooking = async (q: Quotation) => {
     try {
       if (q.status !== "accepted") {
-        await updateQuotation.mutateAsync({ id: q.id, status: "accepted" });
+        await updateQuotation.mutateAsync(buildStatusUpdate(q, "accepted"));
       }
     } catch (e) {
       console.warn("Could not pre-mark quotation as accepted", e);
@@ -390,9 +418,10 @@ export default function Quotations() {
 
         <div className="flex flex-wrap md:flex-nowrap items-center gap-2 pb-0.5 md:pb-0">
           {/* Date Filter Dropdown with presets */}
-          <DatePresetFilter
+          <DateRangeFilter
             value={dateFilter}
             onChange={setDateFilter}
+            defaultValue={{ preset: "this_month" }}
             className="h-11 md:h-9 flex-1 md:flex-none shrink-0"
           />
 

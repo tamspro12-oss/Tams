@@ -1,5 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
-import { shouldPreserveStorageKeyOnClear } from "@/lib/templateStorageKeys";
+import {
+  LEGACY_TEMPLATE_STORAGE_KEYS,
+  TEMPLATE_PENDING_PREFIX,
+  shouldPreserveStorageKeyOnClear,
+} from "@/lib/templateStorageKeys";
 
 let globalQueryClient: QueryClient | null = null;
 
@@ -66,6 +70,10 @@ export function clearAllAgencyDataCache() {
         continue;
       }
       keysToRemove.push(key);
+    }
+    for (const legacyKey of LEGACY_TEMPLATE_STORAGE_KEYS) {
+      keysToRemove.push(legacyKey);
+      keysToRemove.push(`${TEMPLATE_PENDING_PREFIX}${legacyKey}`);
     }
     keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch (err) {

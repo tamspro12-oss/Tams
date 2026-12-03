@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { MessageSquare, Save, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { toast as sonnerToast } from "sonner";
 import { useAgency } from "@/hooks/useAgency";
 import { useAuth } from "@/hooks/useAuth";
 import { loadAgencyTemplate, saveAgencyTemplate } from "@/lib/agencyTemplates";
@@ -137,13 +138,51 @@ ${name}`;
     }
   };
 
-  const handleResetToDefault = () => {
-    setFlightReminderTemplate(getDefaultFlightTemplate(agencyName));
-    setPaymentReminderTemplate(getDefaultPaymentTemplate(agencyName));
-    toast({
-      title: "Templates Reset",
-      description: "Reminder templates have been reset to default values",
-    });
+  const handleResetToDefault = async () => {
+    const defaultFlight = getDefaultFlightTemplate(agencyName);
+    const defaultPayment = getDefaultPaymentTemplate(agencyName);
+    setFlightReminderTemplate(defaultFlight);
+    setPaymentReminderTemplate(defaultPayment);
+
+    setIsSaving(true);
+    try {
+      const templates = {
+        agencyName,
+        phone: agencyPhone,
+        email: agencyEmail,
+        flightReminder: defaultFlight,
+        paymentReminder: defaultPayment,
+        updatedAt: new Date().toISOString(),
+      };
+      const saveResult = await saveAgencyTemplate("reminder_templates", templates, agency?.id);
+      if (!saveResult.ok) {
+        toast({
+          title: "Could not reset templates",
+          description: saveResult.errorMessage || "Please try again.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!saveResult.savedToDb) {
+        sonnerToast.warning(
+          "Templates reset on this device only. They could not be saved to the cloud, please try again."
+        );
+        return;
+      }
+      toast({
+        title: "Templates Reset",
+        description: "Reminder templates have been reset to default values",
+      });
+    } catch (error) {
+      console.error("Failed to reset reminder templates:", error);
+      toast({
+        title: "Error",
+        description: "Failed to reset reminder templates",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const cardRef = useRef<HTMLDivElement>(null);

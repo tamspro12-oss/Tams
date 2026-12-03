@@ -358,17 +358,17 @@ export async function exportAllMonthlyReports(
 
     const monthClients = clients.filter((c) => {
       const d = new Date(c.created_at);
-      return format(d, "yyyy-MM") === monthStr;
+      return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM") === monthStr;
     });
 
     const monthBookings = bookings.filter((b) => {
       const d = new Date(b.created_at || b.flight_date);
-      return format(d, "yyyy-MM") === monthStr;
+      return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM") === monthStr;
     });
 
     const monthExpenses = expenses.filter((e) => {
       const d = new Date(e.created_at || e.expense_date);
-      return format(d, "yyyy-MM") === monthStr;
+      return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM") === monthStr;
     });
 
     await exportMonthlyReport(monthDate, monthClients, monthBookings, monthExpenses, brandingOrName);

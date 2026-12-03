@@ -102,7 +102,7 @@ export function resolveBrowserPushStatus(
       canRequest: false,
       statusLabel: "Add to Home Screen",
       helperMessage:
-        "On iPhone and iPad, push notifications work after adding TAMS Pro to your Home Screen (tap Share → Add to Home Screen, then open the app).",
+        "On iPhone and iPad, browser notification permission is available after adding TAMS Pro to your Home Screen (tap Share → Add to Home Screen, then open the app). Alerts currently appear in-app while TAMS Pro is open.",
     };
   }
 
@@ -113,7 +113,7 @@ export function resolveBrowserPushStatus(
       canRequest: false,
       statusLabel: "Not supported",
       helperMessage:
-        "Push notifications are not supported in this browser. Try Chrome, Edge, Firefox, or Safari on a supported device.",
+        "Browser notifications are not supported in this browser. Alerts will still appear in-app while TAMS Pro is open.",
     };
   }
 
@@ -219,7 +219,7 @@ export async function requestPushNotificationAccess(
         return {
           state: "enabled",
           granted: true,
-          message: "Notifications enabled",
+          message: "Alerts appear in-app while TAMS Pro is open, and device permission is saved for future updates.",
         };
       }
       return {
@@ -264,7 +264,7 @@ export async function requestPushNotificationAccess(
     return {
       state: "enabled",
       granted: true,
-      message: "Browser notifications enabled",
+      message: "Browser permission saved for future updates. Alerts appear in-app while TAMS Pro is open.",
     };
   }
 
@@ -275,7 +275,7 @@ export async function requestPushNotificationAccess(
       return {
         state: "enabled",
         granted: true,
-        message: "Browser notifications enabled",
+        message: "Browser permission saved for future updates. Alerts appear in-app while TAMS Pro is open.",
       };
     }
     if (perm === "denied") {

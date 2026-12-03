@@ -197,13 +197,7 @@ export default function ClientsVendors() {
       const agencyId = bankToDelete.agency_id;
 
       // Check transactions across tables
-      const [invoicesRes, expensesRes, clientPmtRes, vendorPmtRes, refundsRes] = await Promise.all([
-        (supabase as any)
-          .from("booking_invoices")
-          .select("id")
-          .eq("agency_id", agencyId)
-          .eq("bank_name", bankName)
-          .limit(1),
+      const [expensesRes, clientPmtRes, vendorPmtRes, refundsRes, vouchersRes] = await Promise.all([
         (supabase as any)
           .from("expenses")
           .select("id")
@@ -228,14 +222,32 @@ export default function ClientsVendors() {
           .eq("agency_id", agencyId)
           .eq("bank_name", bankName)
           .limit(1),
+        (supabase as any)
+          .from("payment_vouchers")
+          .select("id")
+          .eq("agency_id", agencyId)
+          .eq("bank_name", bankName)
+          .limit(1),
       ]);
 
+      if (
+        expensesRes.error ||
+        clientPmtRes.error ||
+        vendorPmtRes.error ||
+        refundsRes.error ||
+        vouchersRes.error
+      ) {
+        toast.error("Could not verify bank usage, nothing was deleted");
+        setBankToDelete(null);
+        return;
+      }
+
       const hasTransactions =
-        Boolean(invoicesRes.data && invoicesRes.data.length > 0) ||
         Boolean(expensesRes.data && expensesRes.data.length > 0) ||
         Boolean(clientPmtRes.data && clientPmtRes.data.length > 0) ||
         Boolean(vendorPmtRes.data && vendorPmtRes.data.length > 0) ||
-        Boolean(refundsRes.data && refundsRes.data.length > 0);
+        Boolean(refundsRes.data && refundsRes.data.length > 0) ||
+        Boolean(vouchersRes.data && vouchersRes.data.length > 0);
 
       if (hasTransactions) {
         toast.error("Cannot delete bank account", {
@@ -571,12 +583,15 @@ export default function ClientsVendors() {
           <Button
             variant="ghost"
             size="sm"
+            disabled={Boolean(p.isLegacyRecord)}
+            title={p.isLegacyRecord ? "Legacy record — read only" : undefined}
             onClick={(e) => {
               e.stopPropagation();
+              if (p.isLegacyRecord) return;
               setPartyToEdit(p);
               setIsAddOpen(true);
             }}
-            className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer"
+            className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Edit
           </Button>
@@ -859,12 +874,15 @@ export default function ClientsVendors() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      disabled={Boolean(p.isLegacyRecord)}
+                      title={p.isLegacyRecord ? "Legacy record — read only" : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (p.isLegacyRecord) return;
                         setPartyToEdit(p);
                         setIsAddOpen(true);
                       }}
-                      className="h-7 px-2 text-xs text-blue-600 cursor-pointer"
+                      className="h-7 px-2 text-xs text-blue-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Edit
                     </Button>
@@ -1062,6 +1080,7 @@ export default function ClientsVendors() {
         onClose={() => setSelectedPartyId(null)}
         isUpdatingStatus={isSaving}
         onToggleActive={async (p) => {
+          if (p.isLegacyRecord) return;
           await updateParty({
             id: p.id,
             updates: { active: p.active === false },

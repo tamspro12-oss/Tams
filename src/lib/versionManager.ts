@@ -1,7 +1,7 @@
 /* global __APP_VERSION__, __APP_BUILD_ID__ */
 // Version control and update management
 const CURRENT_VERSION =
-  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.2";
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "3.8.3";
 const CURRENT_BUILD_ID =
   typeof __APP_BUILD_ID__ !== "undefined" ? __APP_BUILD_ID__ : "dev";
 
@@ -26,6 +26,11 @@ export interface RemoteVersionManifest {
 }
 
 export const VERSION_CHANGELOG = {
+  "3.8.3": [
+    "Hardened atomic accounting RPCs, refund/void ledger entries, and bank/party CRUD",
+    "Scoped agency templates and branding strictly per agency_id to prevent cross-agency bleed",
+    "Fixed booking prefill conversions, recurring expense atomic saves, reminder persistence, and PDF/report accuracy",
+  ],
   "3.8.2": [
     "Added first-time notification permission soft-ask modal after initial policy acceptance",
     "Updated Notifications Preferences push status to show real browser state and unblock steps",

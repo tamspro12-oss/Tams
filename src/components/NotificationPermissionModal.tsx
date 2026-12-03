@@ -91,7 +91,7 @@ export const NotificationPermissionModal = ({
             Stay on top of your agency
           </DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground leading-relaxed">
-            Get timely alerts for payment dues, upcoming departures, quotation follow-ups, and vendor dues.
+            Alerts appear in-app while TAMS Pro is open for payment dues, upcoming departures, quotation follow-ups, and vendor dues. Saving browser permission prepares your device for future updates.
           </DialogDescription>
         </DialogHeader>
 

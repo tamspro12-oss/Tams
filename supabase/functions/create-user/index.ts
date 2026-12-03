@@ -5,6 +5,66 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+const ORPHAN_CHECK_TABLES = [
+  'profiles',
+  'sub_users',
+  'booking_invoices',
+  'parties',
+  'payment_vouchers',
+  'clients',
+  'vendors',
+  'expenses',
+  'transactions',
+  'central_journal_entries',
+  'refunds',
+  'quotations',
+  'queries',
+  'agency_banks',
+  'vouchers',
+  'reminders',
+] as const;
+
+async function cleanupOrphanAgencyIfUnused(
+  supabaseAdmin: any,
+  candidateAgencyId: string | null | undefined,
+  keepAgencyId: string | null | undefined
+): Promise<void> {
+  if (!candidateAgencyId || candidateAgencyId === keepAgencyId) return;
+  try {
+    for (const table of ORPHAN_CHECK_TABLES) {
+      const { count, error } = await supabaseAdmin
+        .from(table)
+        .select('id', { head: true, count: 'exact' })
+        .eq('agency_id', candidateAgencyId);
+      if (error || (count ?? 0) > 0) {
+        console.warn(
+          `[create-user] Skipping orphan agency cleanup (${candidateAgencyId}): table=${table}, count=${count}, error=${error?.message}`
+        );
+        return;
+      }
+    }
+
+    const { error: counterErr } = await supabaseAdmin
+      .from('agency_counters')
+      .delete()
+      .eq('agency_id', candidateAgencyId);
+    if (counterErr) {
+      console.warn(`[create-user] Failed deleting agency_counters for ${candidateAgencyId}:`, counterErr);
+      return;
+    }
+
+    const { error: agencyErr } = await supabaseAdmin
+      .from('agencies')
+      .delete()
+      .eq('id', candidateAgencyId);
+    if (agencyErr) {
+      console.warn(`[create-user] Failed deleting orphan agency ${candidateAgencyId}:`, agencyErr);
+    }
+  } catch (err) {
+    console.warn(`[create-user] Exception during orphan agency cleanup (${candidateAgencyId}):`, err);
+  }
+}
+
 Deno.serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
@@ -90,6 +150,7 @@ Deno.serve(async (req) => {
 
     let finalAgencyId: string;
     let agencyNameForLog: string;
+    let createdNewAgency = false;
 
     // Create new agency if agency_name provided
     if (agency_name) {
@@ -123,6 +184,7 @@ Deno.serve(async (req) => {
 
       finalAgencyId = newAgency.id;
       agencyNameForLog = newAgency.name;
+      createdNewAgency = true;
     } else {
       // Use existing agency
       const { data: agency, error: agencyError } = await supabaseAdmin
@@ -177,17 +239,33 @@ Deno.serve(async (req) => {
 
     if (createError) {
       console.error('Error creating user:', createError);
+      if (createdNewAgency) {
+        await cleanupOrphanAgencyIfUnused(supabaseAdmin, finalAgencyId, null);
+      }
       return new Response(
         JSON.stringify({ error: createError.message }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
+    const { data: triggerProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('agency_id')
+      .eq('id', newUser.user.id)
+      .maybeSingle();
+    const triggerAgencyId = triggerProfile?.agency_id ?? null;
+
     // Update the profile with agency_id (trigger should create it)
-    await supabaseAdmin
+    const { error: profileUpdateError } = await supabaseAdmin
       .from('profiles')
       .update({ agency_id: finalAgencyId })
       .eq('id', newUser.user.id);
+
+    if (profileUpdateError) {
+      console.error('Error updating profile agency_id:', profileUpdateError);
+    }
+
+    await cleanupOrphanAgencyIfUnused(supabaseAdmin, triggerAgencyId, finalAgencyId);
 
     console.log('User created successfully:', email);
 

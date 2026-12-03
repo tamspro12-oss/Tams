@@ -492,19 +492,20 @@ export default function UmrahCalculator() {
       return;
     }
     const perPerson = Math.round(result.perPerson);
+    const passengerMultiplier = result.totalPassengers > 0 ? result.totalPassengers : 1;
     navigate("/app/leads-quotes/quotations/new", {
       state: {
         prefill: {
           service_type: "umrah",
           title: `Umrah Package — ${result.nights} Nights`,
-          description: `${result.totalPassengers} passenger(s). Per person: Rs ${perPerson.toLocaleString()}.`,
+          description: `${passengerMultiplier} passenger(s). Per person: Rs ${perPerson.toLocaleString()}.`,
           currency: "PKR",
           items: [
             {
               description: `Umrah Package (per person) — ${result.nights} nights`,
-              qty: result.totalPassengers,
+              qty: passengerMultiplier,
               unit_price: perPerson,
-              amount: perPerson * result.totalPassengers,
+              amount: perPerson * passengerMultiplier,
             },
           ],
           source: "umrah-calculator",

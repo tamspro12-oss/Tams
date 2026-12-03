@@ -237,23 +237,26 @@ Deno.serve(async (req) => {
         );
       }
 
-      const planDurations: Record<string, number> = { 
-        'free': 14, 
-        'monthly': 32, 
-        'yearly': 370 
-      };
-      
       const normalizedPlan = data.plan.toLowerCase();
-      const durationDays = planDurations[normalizedPlan] || 14;
-      
-      const now = new Date();
-      const expiryDate = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+      let licenseExpiry: string;
+      if (normalizedPlan === 'lifetime') {
+        licenseExpiry = '2099-12-31T23:59:59.000Z';
+      } else {
+        const planDurations: Record<string, number> = {
+          'free': 14,
+          'monthly': 32,
+          'yearly': 370
+        };
+        const durationDays = planDurations[normalizedPlan] || 14;
+        const now = new Date();
+        licenseExpiry = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+      }
 
       const { error } = await supabaseAdmin
         .from('agencies')
         .update({
           subscription_plan: normalizedPlan,
-          license_expiry: expiryDate.toISOString(),
+          license_expiry: licenseExpiry,
           license_active: true,
           license_status: 'active'
         })

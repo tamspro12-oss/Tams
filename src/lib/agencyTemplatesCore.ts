@@ -4,6 +4,7 @@ import {
   type SimpleStorageLike,
   markTemplatePending,
   markTemplateSynced,
+  scopedTemplateStorageKey,
   templatePendingMarkerKey,
 } from "@/lib/templateStorageKeys";
 import { isMissingTableError, toFriendlyMessage } from "@/lib/friendlyError";
@@ -52,24 +53,6 @@ function writeLocalJson(
   }
 }
 
-function enrichInvoiceTemplateWithLegacyLogo<T>(
-  key: AgencyTemplateKey,
-  value: T | null,
-  storage: SimpleStorageLike | null | undefined
-): T | null {
-  if (!storage || key !== "invoice_template") return value;
-  const legacyLogo = storage.getItem("agency_logo");
-  if (!legacyLogo) return value;
-
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const record = value as Record<string, unknown>;
-    if (!record.logo) {
-      return { ...record, logo: legacyLogo } as T;
-    }
-  }
-  return value;
-}
-
 export async function loadAgencyTemplateCore<T = unknown>(
   key: AgencyTemplateKey,
   opts: {
@@ -79,21 +62,24 @@ export async function loadAgencyTemplateCore<T = unknown>(
   }
 ): Promise<LoadTemplateResult<T>> {
   const { client, agencyId, storage } = opts;
-  const rawLocal = readLocalJson<T>(storage, key);
-  const localValue = enrichInvoiceTemplateWithLegacyLogo(key, rawLocal, storage);
 
   if (!agencyId) {
     return {
-      data: localValue,
-      source: localValue !== null ? "local_fallback" : "none",
+      data: null,
+      source: "none",
       missingTable: false,
       errorMessage: null,
     };
   }
 
+  const scopedKey = scopedTemplateStorageKey(agencyId, key);
+  const localValue = readLocalJson<T>(storage, scopedKey);
+
   try {
     const isLocallyPending = Boolean(
-      storage && storage.getItem(templatePendingMarkerKey(key)) === "1" && localValue !== null
+      storage &&
+        storage.getItem(templatePendingMarkerKey(key, agencyId)) === "1" &&
+        localValue !== null
     );
 
     if (isLocallyPending) {
@@ -143,7 +129,7 @@ export async function loadAgencyTemplateCore<T = unknown>(
 
     if (row && row.value !== null && row.value !== undefined) {
       const dbValue = row.value as T;
-      writeLocalJson(storage, key, dbValue);
+      writeLocalJson(storage, scopedKey, dbValue);
       if (storage) {
         markTemplateSynced(storage, agencyId, key);
       }
@@ -155,8 +141,8 @@ export async function loadAgencyTemplateCore<T = unknown>(
       };
     }
 
-    // DB has no template yet -> migrate localStorage value once if present.
-    if (localValue !== null) {
+    // DB has no template yet -> only upload if this agency has a pending scoped local draft.
+    if (localValue !== null && isLocallyPending) {
       const { error: upsertErr } = await client.from("agency_templates").upsert(
         {
           agency_id: agencyId,
@@ -168,7 +154,7 @@ export async function loadAgencyTemplateCore<T = unknown>(
       );
 
       if (!upsertErr) {
-        writeLocalJson(storage, key, localValue);
+        writeLocalJson(storage, scopedKey, localValue);
         if (storage) {
           markTemplateSynced(storage, agencyId, key);
         }
@@ -182,7 +168,7 @@ export async function loadAgencyTemplateCore<T = unknown>(
 
       console.error("[AgencyTemplates] Could not migrate local template to DB:", key, upsertErr);
       if (storage) {
-        markTemplatePending(storage, key);
+        markTemplatePending(storage, key, agencyId);
       }
       return {
         data: localValue,
@@ -220,20 +206,20 @@ export async function saveAgencyTemplateCore<T = unknown>(
 ): Promise<SaveTemplateResult> {
   const { client, agencyId, storage } = opts;
 
-  // Save local draft & mark un-synced before DB call so nothing is lost on failure/logout.
-  writeLocalJson(storage, key, value);
-  if (storage) {
-    markTemplatePending(storage, key);
-  }
-
   if (!agencyId) {
     return {
       ok: false,
       savedToDb: false,
-      savedLocally: Boolean(storage),
+      savedLocally: false,
       missingTable: false,
       errorMessage: "No active agency found. Please reload and try again.",
     };
+  }
+
+  // Save agency-scoped local draft & mark un-synced before DB call so nothing is lost on failure/logout.
+  writeLocalJson(storage, scopedTemplateStorageKey(agencyId, key), value);
+  if (storage) {
+    markTemplatePending(storage, key, agencyId);
   }
 
   try {
@@ -315,7 +301,7 @@ export async function migrateAllLocalTemplatesCore(opts: {
   if (!agencyId) return;
 
   for (const key of AGENCY_TEMPLATE_KEYS) {
-    const hasLocal = storage.getItem(key) !== null;
+    const hasLocal = storage.getItem(scopedTemplateStorageKey(agencyId, key)) !== null;
     if (hasLocal || key === "invoice_template") {
       await loadAgencyTemplateCore(key, { client, agencyId, storage });
     }

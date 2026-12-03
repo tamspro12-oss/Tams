@@ -88,9 +88,13 @@ export function InvoiceGenerator({ client }: InvoiceGeneratorProps) {
 
   const loadInvoiceHistory = async () => {
     try {
+      const agencyId = agencyIdHook || (await getAuthenticatedAgencyId());
+      if (!agencyId) return;
+
       const { data, error } = await supabase
         .from("invoices")
         .select("*")
+        .eq("agency_id", agencyId)
         .eq("client_id", client.id)
         .order("created_at", { ascending: false });
 

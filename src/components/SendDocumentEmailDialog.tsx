@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useAgency } from "@/hooks/useAgency";
 import {
   CONNECT_GMAIL_PROMPT,
@@ -21,6 +22,10 @@ import {
   sendEmail,
 } from "@/lib/emailService";
 import { toFriendlyMessage } from "@/lib/friendlyError";
+import {
+  buildSelectedEmailAttachments,
+  type ExtraEmailAttachmentSpec,
+} from "@/lib/invoiceEmailAttachments";
 
 export interface DocumentEmailPayload {
   documentLabel: string; // e.g. "Invoice INV-2026-0001"
@@ -30,11 +35,18 @@ export interface DocumentEmailPayload {
   clientId?: string | null;
   subject: string;
   attachmentFileName: string;
-  buildPdfAndBody: (agencyName: string) => Promise<{
+  buildPdfAndBody: (
+    agencyName: string,
+    options?: { includePrimaryPdf?: boolean }
+  ) => Promise<{
     pdfBase64: string;
     htmlBody: string;
   }>;
   onSentSuccess?: () => void;
+  /** Optional label for the primary attachment checkbox (only shown when extraAttachments is provided). */
+  primaryAttachmentLabel?: string;
+  /** Optional additional PDF attachments, each selectable with a checkbox. */
+  extraAttachments?: ExtraEmailAttachmentSpec[];
 }
 
 interface SendDocumentEmailDialogProps {
@@ -60,13 +72,24 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
   const [recipientEmail, setRecipientEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [sending, setSending] = useState(false);
+  const [includePrimary, setIncludePrimary] = useState(true);
+  const [extraChecked, setExtraChecked] = useState<Record<string, boolean>>({});
 
   const agencyName = (agency?.name || "Travel Agency").trim();
+  const hasExtras = Boolean(payload?.extraAttachments && payload.extraAttachments.length > 0);
+  const selectedExtras = (payload?.extraAttachments || []).filter((a) => extraChecked[a.key]);
+  const nothingSelected = hasExtras && !includePrimary && selectedExtras.length === 0;
 
   useEffect(() => {
     if (payload) {
       setRecipientEmail((payload.defaultRecipientEmail || "").trim());
       setSubject(payload.subject);
+      setIncludePrimary(true);
+      const initial: Record<string, boolean> = {};
+      (payload.extraAttachments || []).forEach((a) => {
+        initial[a.key] = a.defaultChecked !== false;
+      });
+      setExtraChecked(initial);
     }
   }, [payload]);
 
@@ -87,14 +110,30 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
       return;
     }
 
+    if (nothingSelected) {
+      toast.error("Select at least one attachment");
+      return;
+    }
+
     setSending(true);
     try {
-      const { pdfBase64, htmlBody } = await payload.buildPdfAndBody(agencyName);
-      if (!pdfBase64) {
-        toast.error("Could not generate the PDF attachment. Please try again.");
+      const built = await buildSelectedEmailAttachments({
+        agencyName,
+        hasExtras,
+        includePrimary,
+        primaryFileName: payload.attachmentFileName,
+        extraAttachments: payload.extraAttachments,
+        extraChecked,
+        buildPdfAndBody: payload.buildPdfAndBody,
+      });
+
+      if (built.error) {
+        toast.error(built.error);
         setSending(false);
         return;
       }
+
+      const { attachments, htmlBody } = built;
 
       const result = await sendEmail(
         {
@@ -105,12 +144,7 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
           to: cleanTo,
           subject: subject.trim() || payload.subject,
           body: htmlBody,
-          attachments: [
-            {
-              name: payload.attachmentFileName,
-              data: pdfBase64,
-            },
-          ],
+          attachments,
           emailType: payload.emailType,
           clientId: payload.clientId || undefined,
         }
@@ -191,13 +225,65 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
                       {agencyName} &lt;{gmailStatus?.gmailAddress}&gt;
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Attached PDF:</span>
-                    <span className="font-mono text-[11px] inline-flex items-center gap-1 text-primary font-medium truncate">
-                      <Paperclip className="w-3 h-3 shrink-0" />
-                      {payload.attachmentFileName}
-                    </span>
-                  </div>
+                  {hasExtras ? (
+                    <div className="space-y-2 pt-2 mt-1.5 border-t border-border/60">
+                      <span className="block text-muted-foreground font-medium">
+                        Attachments
+                      </span>
+                      <div className="space-y-1.5">
+                        <label className="flex items-start sm:items-center gap-2 cursor-pointer select-none">
+                          <Checkbox
+                            checked={includePrimary}
+                            onCheckedChange={(v) => setIncludePrimary(v === true)}
+                            disabled={sending}
+                            className="mt-0.5 sm:mt-0 shrink-0"
+                          />
+                          <span className="leading-snug break-all sm:break-normal">
+                            <span className="font-medium text-foreground">
+                              {payload.primaryAttachmentLabel || payload.documentLabel}
+                            </span>{" "}
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              ({payload.attachmentFileName})
+                            </span>
+                          </span>
+                        </label>
+                        {(payload.extraAttachments || []).map((a) => (
+                          <label
+                            key={a.key}
+                            className="flex items-start sm:items-center gap-2 cursor-pointer select-none"
+                          >
+                            <Checkbox
+                              checked={Boolean(extraChecked[a.key])}
+                              onCheckedChange={(v) =>
+                                setExtraChecked((prev) => ({ ...prev, [a.key]: v === true }))
+                              }
+                              disabled={sending}
+                              className="mt-0.5 sm:mt-0 shrink-0"
+                            />
+                            <span className="leading-snug break-all sm:break-normal">
+                              <span className="font-medium text-foreground">{a.label}</span>{" "}
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                ({a.fileName})
+                              </span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                      {nothingSelected && (
+                        <p className="text-[11px] font-medium text-destructive">
+                          Select at least one attachment
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Attached PDF:</span>
+                      <span className="font-mono text-[11px] inline-flex items-center gap-1 text-primary font-medium truncate">
+                        <Paperclip className="w-3 h-3 shrink-0" />
+                        {payload.attachmentFileName}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -243,7 +329,7 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={sending || !recipientEmail.trim()}
+                    disabled={sending || !recipientEmail.trim() || nothingSelected}
                     className="gap-1.5 font-semibold"
                   >
                     {sending ? (

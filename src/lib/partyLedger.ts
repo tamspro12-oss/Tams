@@ -1,5 +1,6 @@
-import { format, parseISO, startOfMonth, endOfMonth, subMonths, isValid } from "date-fns";
+import { format, parseISO, isValid } from "date-fns";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
+import { getDateRangeYmd, type DateRangePreset } from "@/lib/dateFilterUtils";
 import { getKarachiTodayNoon, getKarachiYmd } from "@/lib/karachiTime";
 import { matchesSmartSearch } from "@/lib/searchUtils";
 
@@ -60,7 +61,7 @@ export interface PartyLedgerResult {
   mismatchDiff: number;
 }
 
-export type LedgerDatePreset = "all" | "this_month" | "last_month" | "last_3_months" | "custom";
+export type LedgerDatePreset = DateRangePreset;
 export type LedgerTypeFilter = "all" | "invoices" | "payments";
 
 export interface PartyLedgerFilterOptions {
@@ -80,9 +81,10 @@ export interface FilteredPartyLedgerResult {
 }
 
 export type StatementPeriodPreset =
+  | "today"
   | "this_month"
-  | "last_month"
-  | "last_3_months"
+  | "this_year"
+  | "all"
   | "all_time"
   | "custom";
 
@@ -667,32 +669,14 @@ export function resolveLedgerFilterDates(
   const anchor = parseISO(todayYmd);
   const baseDate = isValid(anchor) ? anchor : getKarachiTodayNoon();
 
-  if (preset === "this_month") {
-    return {
-      fromDate: format(startOfMonth(baseDate), "yyyy-MM-dd"),
-      toDate: format(endOfMonth(baseDate), "yyyy-MM-dd"),
-    };
-  }
-  if (preset === "last_month") {
-    const lm = subMonths(baseDate, 1);
-    return {
-      fromDate: format(startOfMonth(lm), "yyyy-MM-dd"),
-      toDate: format(endOfMonth(lm), "yyyy-MM-dd"),
-    };
-  }
-  if (preset === "last_3_months") {
-    return {
-      fromDate: format(startOfMonth(subMonths(baseDate, 2)), "yyyy-MM-dd"),
-      toDate: todayYmd,
-    };
-  }
   if (preset === "custom") {
     return {
       fromDate: customFrom?.trim() || null,
       toDate: customTo?.trim() || null,
     };
   }
-  return { fromDate: null, toDate: null };
+
+  return getDateRangeYmd(preset, customFrom, customTo, baseDate);
 }
 
 export function filterPartyLedgerRows(
@@ -827,49 +811,51 @@ export function resolveStatementPeriod(
   const anchor = parseISO(todayYmd);
   const baseDate = isValid(anchor) ? anchor : getKarachiTodayNoon();
 
-  if (preset === "this_month") {
-    const fromDate = format(startOfMonth(baseDate), "yyyy-MM-dd");
-    const toDate = todayYmd;
-    return {
-      preset,
-      fromDate,
-      toDate,
-      summaryText: `Statement from ${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`,
-      endsToday: true,
-    };
-  }
-
-  if (preset === "last_month") {
-    const lm = subMonths(baseDate, 1);
-    const fromDate = format(startOfMonth(lm), "yyyy-MM-dd");
-    const toDate = format(endOfMonth(lm), "yyyy-MM-dd");
-    return {
-      preset,
-      fromDate,
-      toDate,
-      summaryText: `Statement from ${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`,
-      endsToday: toDate === todayYmd,
-    };
-  }
-
-  if (preset === "last_3_months") {
-    const fromDate = format(startOfMonth(subMonths(baseDate, 2)), "yyyy-MM-dd");
-    const toDate = todayYmd;
-    return {
-      preset,
-      fromDate,
-      toDate,
-      summaryText: `Statement from ${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`,
-      endsToday: true,
-    };
-  }
-
-  if (preset === "all_time") {
+  if (preset === "all" || preset === "all_time") {
     return {
       preset,
       fromDate: null,
       toDate: null,
       summaryText: `Statement for all time up to ${formatDisplayDate(todayYmd)}`,
+      endsToday: true,
+    };
+  }
+
+  if (preset === "today") {
+    const { fromDate, toDate } = getDateRangeYmd("today", undefined, undefined, baseDate);
+    const f = fromDate || todayYmd;
+    const t = toDate || todayYmd;
+    return {
+      preset,
+      fromDate: f,
+      toDate: t,
+      summaryText: `Statement for ${formatDisplayDate(f)}`,
+      endsToday: t === todayYmd,
+    };
+  }
+
+  if (preset === "this_month") {
+    const { fromDate } = getDateRangeYmd("this_month", undefined, undefined, baseDate);
+    const f = fromDate || format(baseDate, "yyyy-MM-01");
+    const t = todayYmd;
+    return {
+      preset,
+      fromDate: f,
+      toDate: t,
+      summaryText: `Statement from ${formatDisplayDate(f)} to ${formatDisplayDate(t)}`,
+      endsToday: true,
+    };
+  }
+
+  if (preset === "this_year") {
+    const { fromDate } = getDateRangeYmd("this_year", undefined, undefined, baseDate);
+    const f = fromDate || `${todayYmd.slice(0, 4)}-01-01`;
+    const t = todayYmd;
+    return {
+      preset,
+      fromDate: f,
+      toDate: t,
+      summaryText: `Statement from ${formatDisplayDate(f)} to ${formatDisplayDate(t)}`,
       endsToday: true,
     };
   }
@@ -942,7 +928,7 @@ export function buildPartyStatement(opts: {
   let broughtForward = openingBalance;
   let inPeriodRaw: PartyLedgerEntry[];
 
-  if (opts.preset === "all_time" || !period.fromDate || !period.toDate) {
+  if (opts.preset === "all" || opts.preset === "all_time" || !period.fromDate || !period.toDate) {
     inPeriodRaw = nonOpeningEntries;
   } else {
     const fromDate = period.fromDate;

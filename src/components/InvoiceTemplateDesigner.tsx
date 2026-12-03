@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { FileText, Save, Eye, Upload, Image as ImageIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { toast as sonnerToast } from "sonner";
 import { useAgency } from "@/hooks/useAgency";
 import { useAuth } from "@/hooks/useAuth";
 import { loadAgencyTemplate, saveAgencyTemplate } from "@/lib/agencyTemplates";
@@ -106,11 +107,15 @@ export function InvoiceTemplateDesigner() {
           updatedAt: new Date().toISOString(),
         };
         const res = await saveAgencyTemplate("invoice_template", template, agency?.id);
-        if (res.ok) {
+        if (res.ok && res.savedToDb) {
           toast({
             title: "Logo updated",
             description: "Agency logo synced to Invoice, Booking, Vouchers, Quotations & all PDFs.",
           });
+        } else if (res.ok && !res.savedToDb) {
+          sonnerToast.warning("Logo saved on this device only. It could not be saved to the cloud, please try again.");
+        } else {
+          sonnerToast.error(res.errorMessage || "Failed to save logo. Please try again.");
         }
       }
     };

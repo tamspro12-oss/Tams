@@ -136,6 +136,12 @@ export function AddEntryModal({
       contextLabel: "AddEntryModal.handleSubmit",
       fallbackErrorMessage: "Failed to post entry. Please try again.",
       execute: async (requestId) => {
+        const rpcMethod =
+          method === "bank_transfer"
+            ? "transfer"
+            : method === "card" || method === "easypaisa"
+              ? "online"
+              : method;
         if (mode === "received") {
           return await recordPayment.mutateAsync({
             direction: "in",
@@ -144,7 +150,7 @@ export function AddEntryModal({
             partyId: selectedPartyId || null,
             partyType: selectedPartyId ? partyType : null,
             date,
-            method,
+            method: rpcMethod,
             referenceNo: referenceNo.trim() || undefined,
             notes: notes.trim() || undefined,
             requestId,
@@ -158,7 +164,7 @@ export function AddEntryModal({
             partyId: selectedPartyId || null,
             partyType: selectedPartyId ? partyType : null,
             date,
-            method,
+            method: rpcMethod,
             referenceNo: referenceNo.trim() || undefined,
             notes: notes.trim() || undefined,
             requestId,
@@ -171,7 +177,7 @@ export function AddEntryModal({
             accountId,
             category: finalCategory,
             date,
-            method,
+            method: rpcMethod,
             referenceNo: referenceNo.trim() || undefined,
             notes: notes.trim() || undefined,
             partyId: selectedPartyId || null,
@@ -400,12 +406,15 @@ export function AddEntryModal({
                       </div>
                     </div>
 
-                    <Select value={selectedPartyId} onValueChange={setSelectedPartyId}>
+                    <Select
+                      value={selectedPartyId || "__none__"}
+                      onValueChange={(val) => setSelectedPartyId(val === "__none__" ? "" : val)}
+                    >
                       <SelectTrigger className="h-9 text-xs">
                         <SelectValue placeholder={`Choose ${partyType} to update their ledger...`} />
                       </SelectTrigger>
                       <SelectContent className="max-h-56">
-                        <SelectItem value="">-- None (General Entry) --</SelectItem>
+                        <SelectItem value="__none__">-- None (General Entry) --</SelectItem>
                         {partyOptions.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
                             {p.name}

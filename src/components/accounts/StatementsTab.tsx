@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Download } from "lucide-react";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { getDateRangeYmd } from "@/lib/dateFilterUtils";
 import { useAccounts, useAgencyLedger, usePartyStatement } from "@/hooks/useUnifiedTransactions";
 import { useClients, useVendors } from "@/hooks/useStorage";
 import { useAgency } from "@/hooks/useAgency";
@@ -15,7 +16,7 @@ import {
   hexToRgb,
 } from "@/lib/pdf/agencyBranding";
 import { openPdfInNewTab } from "@/lib/pdf/openPdfInNewTab";
-import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
+import { format } from "date-fns";
 import { toast } from "sonner";
 import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import jsPDF from "jspdf";
@@ -32,9 +33,7 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [partyType, setPartyType] = useState<"client" | "vendor">("client");
   const [selectedPartyId, setSelectedPartyId] = useState<string>(initialPartyId || "");
-  const [datePreset, setDatePreset] = useState<"this_month" | "last_month" | "this_year" | "custom">("this_month");
-  const [customStart, setCustomStart] = useState<string>(format(startOfMonth(new Date()), "yyyy-MM-dd"));
-  const [customEnd, setCustomEnd] = useState<string>(format(endOfMonth(new Date()), "yyyy-MM-dd"));
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: "this_month" });
 
   const { accounts, cashAccount, bankAccounts } = useAccounts();
   const { clients } = useClients();
@@ -52,30 +51,14 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
     }
   }, [bankAccounts, selectedAccountId, clients, selectedPartyId, partyType]);
 
-  // Date Range
+  // Date Range via shared dateFilterUtils helper
   const dateRange = useMemo(() => {
-    const now = new Date();
-    if (datePreset === "this_month") {
-      return {
-        start: format(startOfMonth(now), "yyyy-MM-dd"),
-        end: format(endOfMonth(now), "yyyy-MM-dd"),
-      };
-    }
-    if (datePreset === "last_month") {
-      const lm = subMonths(now, 1);
-      return {
-        start: format(startOfMonth(lm), "yyyy-MM-dd"),
-        end: format(endOfMonth(lm), "yyyy-MM-dd"),
-      };
-    }
-    if (datePreset === "this_year") {
-      return {
-        start: `${now.getFullYear()}-01-01`,
-        end: `${now.getFullYear()}-12-31`,
-      };
-    }
-    return { start: customStart, end: customEnd };
-  }, [datePreset, customStart, customEnd]);
+    const resolved = getDateRangeYmd(dateFilter.preset, dateFilter.customFrom, dateFilter.customTo);
+    return {
+      start: resolved.fromDate || undefined,
+      end: resolved.toDate || undefined,
+    };
+  }, [dateFilter]);
 
   // Fetch Party Statement if scope is party
   const isPartyScope = scopeType === "party";
@@ -332,36 +315,12 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
               )}
 
               {/* Date Preset */}
-              <Select value={datePreset} onValueChange={(val: any) => setDatePreset(val)}>
-                <SelectTrigger className="h-8 text-xs w-full sm:w-32">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="this_month">This Month</SelectItem>
-                  <SelectItem value="last_month">Last Month</SelectItem>
-                  <SelectItem value="this_year">This Year</SelectItem>
-                  <SelectItem value="custom">Custom Range</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {/* Custom Date Inputs if selected */}
-              {datePreset === "custom" && (
-                <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                  <Input
-                    type="date"
-                    value={customStart}
-                    onChange={(e) => setCustomStart(e.target.value)}
-                    className="h-8 text-xs w-32"
-                  />
-                  <span className="text-xs text-muted-foreground">to</span>
-                  <Input
-                    type="date"
-                    value={customEnd}
-                    onChange={(e) => setCustomEnd(e.target.value)}
-                    className="h-8 text-xs w-32"
-                  />
-                </div>
-              )}
+              <DateRangeFilter
+                value={dateFilter}
+                onChange={setDateFilter}
+                defaultValue={{ preset: "this_month" }}
+                triggerClassName="h-8"
+              />
             </div>
 
             {/* Right: Export PDF */}

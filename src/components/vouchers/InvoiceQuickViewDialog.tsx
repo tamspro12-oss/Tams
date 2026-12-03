@@ -14,6 +14,7 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { hasBookingPdfForInvoice } from "@/lib/invoiceEmailAttachments";
 import {
   createBookingEmailBody,
   createInvoiceEmailBody,
@@ -230,6 +231,15 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                     onClick={() => {
                       const invNo = invoice.invoice_no || "Invoice";
                       const safeSlug = String(invNo).replace(/[^a-zA-Z0-9_-]/g, "_");
+                      const invoicePayloadData = {
+                        ...invoice,
+                        client_name: displayClientName,
+                        client_amount: total,
+                        paid_amount: paid,
+                        remaining_amount: remaining,
+                        service: invoice.service || "Ticket",
+                      };
+                      const showBookingPdf = hasBookingPdfForInvoice(invoice);
                       setEmailPayload({
                         documentLabel: `Invoice ${invNo}`,
                         emailType: "invoice",
@@ -238,33 +248,51 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                         clientId: invoice.party_id || undefined,
                         subject: `Invoice ${invNo}`,
                         attachmentFileName: `Invoice_${safeSlug}.pdf`,
-                        buildPdfAndBody: async (agencyName) => {
+                        primaryAttachmentLabel: "Invoice PDF",
+                        extraAttachments: showBookingPdf
+                          ? [
+                              {
+                                key: "booking_pdf",
+                                label: "Booking PDF",
+                                fileName: `Booking_${safeSlug}.pdf`,
+                                defaultChecked: true,
+                                build: async () => {
+                                  const [
+                                    { buildBookingPdfDataFromInvoice, buildBookingConfirmationPdfDoc },
+                                    branding,
+                                  ] = await Promise.all([
+                                    import("@/lib/pdf/bookingInvoicePdf"),
+                                    getBrandingAsync(),
+                                  ]);
+                                  const doc = buildBookingConfirmationPdfDoc(
+                                    buildBookingPdfDataFromInvoice(invoicePayloadData, branding)
+                                  );
+                                  return jsPdfDocToBase64(doc);
+                                },
+                              },
+                            ]
+                          : undefined,
+                        buildPdfAndBody: async (agencyName, options) => {
+                          const htmlBody = createInvoiceEmailBody({
+                            clientName: displayClientName,
+                            agencyName,
+                            invoiceNumber: invNo,
+                            amount: total,
+                          });
+                          if (options?.includePrimaryPdf === false) {
+                            return { pdfBase64: "", htmlBody };
+                          }
                           const [{ buildBookingPdfDataFromInvoice, buildBookingInvoicePdfDoc }, branding] =
                             await Promise.all([
                               import("@/lib/pdf/bookingInvoicePdf"),
                               getBrandingAsync(),
                             ]);
                           const doc = buildBookingInvoicePdfDoc(
-                            buildBookingPdfDataFromInvoice(
-                              {
-                                ...invoice,
-                                client_name: displayClientName,
-                                client_amount: total,
-                                paid_amount: paid,
-                                remaining_amount: remaining,
-                                service: invoice.service || "Ticket",
-                              },
-                              branding
-                            )
+                            buildBookingPdfDataFromInvoice(invoicePayloadData, branding)
                           );
                           return {
                             pdfBase64: jsPdfDocToBase64(doc),
-                            htmlBody: createInvoiceEmailBody({
-                              clientName: displayClientName,
-                              agencyName,
-                              invoiceNumber: invNo,
-                              amount: total,
-                            }),
+                            htmlBody,
                           };
                         },
                       });

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
@@ -16,11 +16,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<SyncStatus>('idle');
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const isOnlineRef = useRef(isOnline);
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    isOnlineRef.current = isOnline;
+  }, [isOnline]);
 
   // Monitor online/offline status
   useEffect(() => {
     const handleOnline = () => {
+      isOnlineRef.current = true;
       setIsOnline(true);
       setStatus('idle');
       // Auto-sync when coming back online
@@ -28,6 +34,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     };
     
     const handleOffline = () => {
+      isOnlineRef.current = false;
       setIsOnline(false);
       setStatus('offline');
     };
@@ -57,7 +64,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [isOnline, status, queryClient]);
 
   const triggerSync = useCallback(async () => {
-    if (!isOnline) {
+    if (!isOnlineRef.current) {
       setStatus('offline');
       return;
     }
@@ -84,7 +91,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setStatus('idle');
       }, 5000);
     }
-  }, [queryClient, isOnline]);
+  }, [queryClient]);
 
   return (
     <SyncContext.Provider value={{ status, lastSyncTime, isOnline, triggerSync }}>

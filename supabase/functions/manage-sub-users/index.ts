@@ -18,6 +18,66 @@ interface SubUser {
   full_name?: string;
 }
 
+const ORPHAN_CHECK_TABLES = [
+  'profiles',
+  'sub_users',
+  'booking_invoices',
+  'parties',
+  'payment_vouchers',
+  'clients',
+  'vendors',
+  'expenses',
+  'transactions',
+  'central_journal_entries',
+  'refunds',
+  'quotations',
+  'queries',
+  'agency_banks',
+  'vouchers',
+  'reminders',
+] as const;
+
+async function cleanupOrphanAgencyIfUnused(
+  supabaseAdmin: any,
+  candidateAgencyId: string | null | undefined,
+  keepAgencyId: string | null | undefined
+): Promise<void> {
+  if (!candidateAgencyId || candidateAgencyId === keepAgencyId) return;
+  try {
+    for (const table of ORPHAN_CHECK_TABLES) {
+      const { count, error } = await supabaseAdmin
+        .from(table)
+        .select('id', { head: true, count: 'exact' })
+        .eq('agency_id', candidateAgencyId);
+      if (error || (count ?? 0) > 0) {
+        console.warn(
+          `[manage-sub-users] Skipping orphan agency cleanup (${candidateAgencyId}): table=${table}, count=${count}, error=${error?.message}`
+        );
+        return;
+      }
+    }
+
+    const { error: counterErr } = await supabaseAdmin
+      .from('agency_counters')
+      .delete()
+      .eq('agency_id', candidateAgencyId);
+    if (counterErr) {
+      console.warn(`[manage-sub-users] Failed deleting agency_counters for ${candidateAgencyId}:`, counterErr);
+      return;
+    }
+
+    const { error: agencyErr } = await supabaseAdmin
+      .from('agencies')
+      .delete()
+      .eq('id', candidateAgencyId);
+    if (agencyErr) {
+      console.warn(`[manage-sub-users] Failed deleting orphan agency ${candidateAgencyId}:`, agencyErr);
+    }
+  } catch (err) {
+    console.warn(`[manage-sub-users] Exception during orphan agency cleanup (${candidateAgencyId}):`, err);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -104,7 +164,24 @@ Deno.serve(async (req) => {
 
         if (error) throw error;
 
-        return new Response(JSON.stringify({ sub_users: subUsers }), {
+        const userIds = (subUsers || []).map((s: any) => s.user_id).filter(Boolean);
+        const profileMap = new Map<string, { full_name: string | null }>();
+        if (userIds.length > 0) {
+          const { data: profiles } = await supabaseAdmin
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', userIds);
+          for (const p of profiles || []) {
+            profileMap.set(p.id, { full_name: p.full_name ?? null });
+          }
+        }
+
+        const enrichedSubUsers = (subUsers || []).map((s: any) => ({
+          ...s,
+          profiles: profileMap.get(s.user_id) ?? { full_name: null },
+        }));
+
+        return new Response(JSON.stringify({ sub_users: enrichedSubUsers }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
@@ -113,7 +190,12 @@ Deno.serve(async (req) => {
         const { data: count, error } = await supabaseClient
           .rpc('count_sub_users', { _main_user_id: user.id });
 
-        if (error) throw error;
+        if (error) {
+          return new Response(JSON.stringify({ error: 'Could not verify sub-user limit' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
 
         return new Response(JSON.stringify({ count }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -136,10 +218,17 @@ Deno.serve(async (req) => {
 
         // Check limit (max 2 Sub IDs per Main ID)
         if (!isSuperAdmin) {
-          const { data: count } = await supabaseClient
+          const { data: count, error: countError } = await supabaseClient
             .rpc('count_sub_users', { _main_user_id: user.id });
-          
-          if (count >= 2) {
+
+          if (countError) {
+            return new Response(JSON.stringify({ error: 'Could not verify sub-user limit' }), {
+              status: 500,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            });
+          }
+
+          if ((count ?? 0) >= 2) {
             return new Response(JSON.stringify({ error: 'Maximum 2 Sub Users allowed' }), {
               status: 400,
               headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -170,15 +259,25 @@ Deno.serve(async (req) => {
 
         if (createError) throw createError;
 
+        const { data: triggerProfile } = await supabaseAdmin
+          .from('profiles')
+          .select('agency_id')
+          .eq('id', newUser.user.id)
+          .maybeSingle();
+        const triggerAgencyId = triggerProfile?.agency_id ?? null;
+
         try {
-          // Create profile
+          // Upsert profile (handle_new_user trigger may have already created it)
           const { error: profileError } = await supabaseAdmin
             .from('profiles')
-            .insert({
-              id: newUser.user.id,
-              agency_id,
-              full_name,
-            });
+            .upsert(
+              {
+                id: newUser.user.id,
+                agency_id,
+                full_name,
+              },
+              { onConflict: 'id' }
+            );
 
           if (profileError) throw profileError;
 
@@ -196,6 +295,8 @@ Deno.serve(async (req) => {
 
           if (subUserError) throw subUserError;
 
+          await cleanupOrphanAgencyIfUnused(supabaseAdmin, triggerAgencyId, agency_id);
+
           console.log(`[manage-sub-users] Created Sub ID: ${subUser?.sub_id_code}`);
 
           return new Response(JSON.stringify({ sub_user: subUser }), {
@@ -204,6 +305,7 @@ Deno.serve(async (req) => {
         } catch (creationErr) {
           // Roll back auth user on partial failure so no orphaned auth account remains
           await supabaseAdmin.auth.admin.deleteUser(newUser.user.id).catch(() => {});
+          await cleanupOrphanAgencyIfUnused(supabaseAdmin, triggerAgencyId, agency_id);
           throw creationErr;
         }
       }

@@ -229,18 +229,18 @@ test("Change 2: AdminAccountInfo has 4 stacked cards, This device badge, global 
   assert.match(src, /formatSessionExpiry/);
 });
 
-test("Release 3.8.2: version metadata synced across package.json, versionManager, PublicHomepage, and app-version", () => {
+test("Release 3.8.3: version metadata synced across package.json, versionManager, PublicHomepage, and app-version", () => {
   const pkg = JSON.parse(readFile("package.json"));
-  assert.equal(pkg.version, "3.8.2");
+  assert.equal(pkg.version, "3.8.3");
 
   const vmSrc = readFile("src/lib/versionManager.ts");
-  assert.match(vmSrc, /"3\.8\.2":/);
+  assert.match(vmSrc, /"3\.8\.3":/);
 
   const homeSrc = readFile("src/pages/PublicHomepage.tsx");
-  assert.match(homeSrc, /softwareVersion: "3\.8\.2"/);
+  assert.match(homeSrc, /softwareVersion: "3\.8\.3"/);
 
   const edgeSrc = readFile("supabase/functions/app-version/index.ts");
-  assert.match(edgeSrc, /CURRENT_VERSION = '3\.8\.2'/);
-  assert.match(edgeSrc, /'3\.8\.2':/);
+  assert.match(edgeSrc, /CURRENT_VERSION = '3\.8\.3'/);
+  assert.match(edgeSrc, /'3\.8\.3':/);
 });
 

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { SeoHead } from "@/components/SeoHead";
 import { Tabs } from "@/components/ui/tabs";
 import { SectionTabsList, SectionTabsTrigger } from "@/components/ui/SectionTabs";
@@ -17,7 +17,7 @@ import { BookingInvoiceForm } from "@/components/bookings/BookingInvoiceForm";
 import { PaymentVoucherForm } from "@/components/vouchers/PaymentVoucherForm";
 import { RefundVoidForm } from "@/components/refunds/RefundVoidForm";
 import { ExpenseFormModal } from "@/components/expenses/ExpenseFormModal";
-import { DateFilter, DatePresetFilterValue } from "@/components/DateFilter";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
 import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 import {
   isInvoiceVoidedOrRefunded,
@@ -48,6 +48,7 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { hasBookingPdfForInvoice } from "@/lib/invoiceEmailAttachments";
 import {
   createBookingEmailBody,
   createInvoiceEmailBody,
@@ -94,11 +95,14 @@ export default function SalesExpensesHub() {
   const queryClient = useQueryClient();
   const { data: userAgencyId } = useCurrentAgencyId();
   const { getBrandingAsync } = useAgencyBranding();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab: SalesSubSectionId = normalizeSalesTab(searchParams.get("tab"));
 
   // Modals state
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
+  const [invoicePrefill, setInvoicePrefill] = useState<Record<string, any> | null>(null);
   const [isVoucherOpen, setIsVoucherOpen] = useState(false);
   const [isRefundOpen, setIsRefundOpen] = useState(false);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
@@ -146,25 +150,25 @@ export default function SalesExpensesHub() {
 
   // Filters state for Booking Invoices (Default This Month)
   const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [invoiceDateFilter, setInvoiceDateFilter] = useState<DatePresetFilterValue>({
+  const [invoiceDateFilter, setInvoiceDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
   // Filters state for Payment Vouchers (Default This Month)
   const [voucherSearch, setVoucherSearch] = useState("");
-  const [voucherDateFilter, setVoucherDateFilter] = useState<DatePresetFilterValue>({
+  const [voucherDateFilter, setVoucherDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
   // Filters state for Refunds / Voids (Default This Month)
   const [refundSearch, setRefundSearch] = useState("");
-  const [refundDateFilter, setRefundDateFilter] = useState<DatePresetFilterValue>({
+  const [refundDateFilter, setRefundDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
   // Filters state for Expenses (Default This Month)
   const [expenseSearch, setExpenseSearch] = useState("");
-  const [expenseDateFilter, setExpenseDateFilter] = useState<DatePresetFilterValue>({
+  const [expenseDateFilter, setExpenseDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
 
@@ -222,6 +226,16 @@ export default function SalesExpensesHub() {
   const handleTabChange = (val: string) => {
     setSearchParams({ tab: val }, { replace: true });
   };
+
+  // Consume router prefill state (Convert to Booking from Queries / Quotations / Umrah Calculator)
+  useEffect(() => {
+    const state = location.state as { prefill?: Record<string, any> } | null;
+    if (state?.prefill) {
+      setInvoicePrefill(state.prefill);
+      setIsInvoiceOpen(true);
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, location.search, navigate]);
 
   // Sync URL search parameters for ?new=1&party=...&direction=..., ?date=today/all, ?search=...
   useEffect(() => {
@@ -301,6 +315,7 @@ export default function SalesExpensesHub() {
   } = useQuery({
     queryKey: ["booking_invoices", userAgencyId],
     enabled: !!userAgencyId,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAgencyBookingInvoices(userAgencyId!),
   });
 
@@ -312,12 +327,14 @@ export default function SalesExpensesHub() {
   } = useQuery({
     queryKey: ["payment_vouchers", userAgencyId],
     enabled: !!userAgencyId,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAgencyPaymentVouchers(userAgencyId!),
   });
 
   const { data: fallbackTxVouchers = [] } = useQuery({
     queryKey: ["payment_vouchers_tx_fallback", userAgencyId],
     enabled: !!userAgencyId && vouchersFetched && rawVouchers.length === 0,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       if (!userAgencyId) return [];
       const { data: txData } = await (supabase as any)
@@ -351,6 +368,7 @@ export default function SalesExpensesHub() {
   const { data: expenses = [], refetch: refetchExpenses } = useQuery({
     queryKey: ["expenses", userAgencyId],
     enabled: !!userAgencyId,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAgencyExpenses(userAgencyId!),
   });
 
@@ -358,6 +376,7 @@ export default function SalesExpensesHub() {
   const { data: clientsData = [] } = useQuery({
     queryKey: ["clients", userAgencyId],
     enabled: !!userAgencyId,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAgencyClients(userAgencyId!),
   });
 
@@ -402,6 +421,7 @@ export default function SalesExpensesHub() {
   const { data: refunds = [], refetch: refetchRefunds } = useQuery({
     queryKey: ["refunds", userAgencyId],
     enabled: !!userAgencyId,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAgencyRefunds(userAgencyId!),
   });
 
@@ -678,6 +698,60 @@ export default function SalesExpensesHub() {
   // Table Columns
   // -------------------------------------------------------------
 
+  const openBookingInvoiceEmailDialog = (inv: any) => {
+    const invNo = inv.invoice_no || "Invoice";
+    const safeSlug = String(invNo).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const cName = inv.party?.name || inv.client_name || "Customer";
+    const showBookingPdf = hasBookingPdfForInvoice(inv);
+
+    setEmailPayload({
+      documentLabel: `Invoice ${invNo}`,
+      emailType: "invoice",
+      defaultRecipientEmail: inv.party?.email || inv.email || "",
+      recipientName: cName,
+      clientId: inv.party_id || undefined,
+      subject: `Invoice ${invNo}`,
+      attachmentFileName: `Invoice_${safeSlug}.pdf`,
+      primaryAttachmentLabel: "Invoice PDF",
+      extraAttachments: showBookingPdf
+        ? [
+            {
+              key: "booking_pdf",
+              label: "Booking PDF",
+              fileName: `Booking_${safeSlug}.pdf`,
+              defaultChecked: true,
+              build: async () => {
+                const branding = await getBrandingAsync();
+                const doc = buildBookingConfirmationPdfDoc(
+                  buildBookingPdfDataFromInvoice(inv, branding)
+                );
+                return jsPdfDocToBase64(doc);
+              },
+            },
+          ]
+        : undefined,
+      buildPdfAndBody: async (agencyName, options) => {
+        const htmlBody = createInvoiceEmailBody({
+          clientName: cName,
+          agencyName,
+          invoiceNumber: invNo,
+          amount: Number(inv.client_amount) || 0,
+        });
+        if (options?.includePrimaryPdf === false) {
+          return { pdfBase64: "", htmlBody };
+        }
+        const branding = await getBrandingAsync();
+        const doc = buildBookingInvoicePdfDoc(
+          buildBookingPdfDataFromInvoice(inv, branding)
+        );
+        return {
+          pdfBase64: jsPdfDocToBase64(doc),
+          htmlBody,
+        };
+      },
+    });
+  };
+
   // 1. Booking Invoices (Single-Screen Viewport Fit):
   // Invoice # | Date | Service | Client | PDF / Edit | Status | Remaining Amount (PKR) | Paid Amount (PKR) | Total Amount (PKR)
   const invoiceColumns: GridColumn[] = [
@@ -771,33 +845,7 @@ export default function SalesExpensesHub() {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              const invNo = inv.invoice_no || "Invoice";
-              const safeSlug = String(invNo).replace(/[^a-zA-Z0-9_-]/g, "_");
-              const cName = inv.party?.name || inv.client_name || "Customer";
-              setEmailPayload({
-                documentLabel: `Invoice ${invNo}`,
-                emailType: "invoice",
-                defaultRecipientEmail: inv.party?.email || inv.email || "",
-                recipientName: cName,
-                clientId: inv.party_id || undefined,
-                subject: `Invoice ${invNo}`,
-                attachmentFileName: `Invoice_${safeSlug}.pdf`,
-                buildPdfAndBody: async (agencyName) => {
-                  const branding = await getBrandingAsync();
-                  const doc = buildBookingInvoicePdfDoc(
-                    buildBookingPdfDataFromInvoice(inv, branding)
-                  );
-                  return {
-                    pdfBase64: jsPdfDocToBase64(doc),
-                    htmlBody: createInvoiceEmailBody({
-                      clientName: cName,
-                      agencyName,
-                      invoiceNumber: invNo,
-                      amount: Number(inv.client_amount) || 0,
-                    }),
-                  };
-                },
-              });
+              openBookingInvoiceEmailDialog(inv);
             }}
             title="Send by email"
             aria-label={`Send invoice ${inv.invoice_no} by email`}
@@ -1041,33 +1089,7 @@ export default function SalesExpensesHub() {
               variant="outline"
               onClick={(e) => {
                 e.stopPropagation();
-                const invNo = inv.invoice_no || "Invoice";
-                const safeSlug = String(invNo).replace(/[^a-zA-Z0-9_-]/g, "_");
-                const cName = inv.party?.name || inv.client_name || "Customer";
-                setEmailPayload({
-                  documentLabel: `Invoice ${invNo}`,
-                  emailType: "invoice",
-                  defaultRecipientEmail: inv.party?.email || inv.email || "",
-                  recipientName: cName,
-                  clientId: inv.party_id || undefined,
-                  subject: `Invoice ${invNo}`,
-                  attachmentFileName: `Invoice_${safeSlug}.pdf`,
-                  buildPdfAndBody: async (agencyName) => {
-                    const branding = await getBrandingAsync();
-                    const doc = buildBookingInvoicePdfDoc(
-                      buildBookingPdfDataFromInvoice(inv, branding)
-                    );
-                    return {
-                      pdfBase64: jsPdfDocToBase64(doc),
-                      htmlBody: createInvoiceEmailBody({
-                        clientName: cName,
-                        agencyName,
-                        invoiceNumber: invNo,
-                        amount: Number(inv.client_amount) || 0,
-                      }),
-                    };
-                  },
-                });
+                openBookingInvoiceEmailDialog(inv);
               }}
               className="h-7 text-xs gap-1.5 text-indigo-700 hover:text-indigo-800 border-indigo-200 hover:bg-indigo-50 cursor-pointer"
             >
@@ -1672,9 +1694,10 @@ export default function SalesExpensesHub() {
               )}
             </div>
 
-            <DateFilter
+            <DateRangeFilter
               value={invoiceDateFilter}
               onChange={setInvoiceDateFilter}
+              defaultValue={{ preset: "this_month" }}
               className="h-9 shrink-0"
             />
           </div>
@@ -1754,9 +1777,10 @@ export default function SalesExpensesHub() {
               )}
             </div>
 
-            <DateFilter
+            <DateRangeFilter
               value={voucherDateFilter}
               onChange={setVoucherDateFilter}
+              defaultValue={{ preset: "this_month" }}
               className="h-9 shrink-0"
             />
           </div>
@@ -1836,9 +1860,10 @@ export default function SalesExpensesHub() {
               )}
             </div>
 
-            <DateFilter
+            <DateRangeFilter
               value={refundDateFilter}
               onChange={setRefundDateFilter}
+              defaultValue={{ preset: "this_month" }}
               className="h-9 shrink-0"
             />
           </div>
@@ -1911,9 +1936,10 @@ export default function SalesExpensesHub() {
               )}
             </div>
 
-            <DateFilter
+            <DateRangeFilter
               value={expenseDateFilter}
               onChange={setExpenseDateFilter}
+              defaultValue={{ preset: "this_month" }}
               className="h-9 shrink-0"
             />
           </div>
@@ -1943,9 +1969,11 @@ export default function SalesExpensesHub() {
       <BookingInvoiceForm
         open={isInvoiceOpen || Boolean(editingInvoice)}
         editingInvoice={editingInvoice}
+        prefill={invoicePrefill}
         onOpenChange={(open) => {
           if (!open) {
             setEditingInvoice(null);
+            setInvoicePrefill(null);
             handleModalClose(setIsInvoiceOpen)(false);
           } else {
             setIsInvoiceOpen(true);

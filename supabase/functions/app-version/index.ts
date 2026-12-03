@@ -1,6 +1,6 @@
 import { corsHeaders } from '../_shared/cors.ts';
 
-const CURRENT_VERSION = '3.8.2'; // Update this with each deployment
+const CURRENT_VERSION = '3.8.3'; // Update this with each deployment
 
 Deno.serve(async (req) => {
   // Handle CORS preflight requests
@@ -15,6 +15,12 @@ Deno.serve(async (req) => {
       version: CURRENT_VERSION,
       timestamp: new Date().toISOString(),
       changelog: {
+        '3.8.3': [
+          'Hardened sub-user & admin user creation with orphan agency cleanup and profile full_name listing',
+          'Fixed lifetime subscription expiry handling in admin user management',
+          'Added explicit error logging and handling for email credential decryption and updates',
+          'Updated service worker & HTML cache-control headers and removed hardcoded Supabase fallbacks',
+        ],
         '3.8.2': [
           'Added first-time notification permission soft-ask modal after initial policy acceptance',
           'Updated Notifications Preferences push status to show real browser state and unblock steps',

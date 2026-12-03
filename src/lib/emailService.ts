@@ -308,7 +308,7 @@ export const sendEmail = async (
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       queueEmail(options);
       if (user && agencyId) {
-        await supabase.from("email_logs").insert({
+        const { error: logError } = await supabase.from("email_logs").insert({
           agency_id: agencyId,
           sent_by: user.id,
           recipient_email: cleanTo,
@@ -317,6 +317,9 @@ export const sendEmail = async (
           status: "queued",
           client_id: options.clientId || null,
         });
+        if (logError) {
+          console.error("[EmailService] Failed to log queued email:", logError);
+        }
       }
       return {
         success: false,
@@ -349,7 +352,7 @@ export const sendEmail = async (
           : toFriendlyMessage(data?.error || error, "Could not send email. Please check your Gmail settings.");
 
       if (user && agencyId && !isNotConnected) {
-        await supabase.from("email_logs").insert({
+        const { error: logError } = await supabase.from("email_logs").insert({
           agency_id: agencyId,
           sent_by: user.id,
           recipient_email: cleanTo,
@@ -359,6 +362,9 @@ export const sendEmail = async (
           error_message: friendlyError,
           client_id: options.clientId || null,
         });
+        if (logError) {
+          console.error("[EmailService] Failed to log failed email:", logError);
+        }
       }
 
       return {
@@ -369,7 +375,7 @@ export const sendEmail = async (
     }
 
     if (user && agencyId) {
-      await supabase.from("email_logs").insert({
+      const { error: logError } = await supabase.from("email_logs").insert({
         agency_id: agencyId,
         sent_by: user.id,
         recipient_email: cleanTo,
@@ -378,6 +384,9 @@ export const sendEmail = async (
         status: "success",
         client_id: options.clientId || null,
       });
+      if (logError) {
+        console.error("[EmailService] Failed to log sent email:", logError);
+      }
     }
 
     return { success: true, message: `Email sent to ${cleanTo}` };
@@ -391,6 +400,13 @@ export const sendEmail = async (
 
 const queueEmail = (options: EmailOptions) => {
   try {
+    const stored = localStorage.getItem("email_queue");
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed)) {
+        emailQueue = parsed;
+      }
+    }
     emailQueue.push(options);
     localStorage.setItem("email_queue", JSON.stringify(emailQueue));
   } catch {
@@ -414,18 +430,32 @@ export const processEmailQueue = async (agencyConfig: AgencyEmailConfig) => {
   if (!status.connected || !status.gmailAddress) return;
 
   const queue = [...emailQueue];
-  emailQueue = [];
-  localStorage.removeItem("email_queue");
+  const remaining: EmailOptions[] = [];
 
   for (const email of queue) {
     try {
-      await sendEmail(
+      const res = await sendEmail(
         { ...agencyConfig, email: status.gmailAddress },
         email
       );
+      if (!res.success) {
+        remaining.push(email);
+      }
     } catch (error) {
       console.error("Failed to send queued email:", error);
+      remaining.push(email);
     }
+  }
+
+  emailQueue = remaining;
+  try {
+    if (remaining.length > 0) {
+      localStorage.setItem("email_queue", JSON.stringify(remaining));
+    } else {
+      localStorage.removeItem("email_queue");
+    }
+  } catch {
+    // Ignore storage quota errors
   }
 };
 

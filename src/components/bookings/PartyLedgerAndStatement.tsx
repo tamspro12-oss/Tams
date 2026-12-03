@@ -30,8 +30,9 @@ import {
   hexToRgb,
 } from "@/lib/pdf/agencyBranding";
 import { openPdfInNewTab } from "@/lib/pdf/openPdfInNewTab";
-import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
-import { getKarachiYmd, getKarachiTodayNoon } from "@/lib/karachiTime";
+import { format } from "date-fns";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { getDateRangeYmd } from "@/lib/dateFilterUtils";
 import { toast } from "sonner";
 import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { cn } from "@/lib/utils";
@@ -63,7 +64,7 @@ export function PartyLedgerAndStatement({
   onPaymentSuccess,
 }: PartyLedgerAndStatementProps) {
   const [subTab, setSubTab] = useState<"ledger" | "statement" | "payment">(defaultSubTab);
-  const [dateFilterPreset, setDateFilterPreset] = useState<"all" | "this_month" | "last_month">("all");
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: "all" });
   const [includeReversed, setIncludeReversed] = useState<boolean>(false);
 
   // Payment Form State
@@ -96,24 +97,14 @@ export function PartyLedgerAndStatement({
     }
   }, [accounts, paymentAccountId]);
 
-  // Compute date range
+  // Compute date range via shared dateFilterUtils helper
   const dateRange = useMemo(() => {
-    const now = getKarachiTodayNoon();
-    if (dateFilterPreset === "this_month") {
-      return {
-        start: format(startOfMonth(now), "yyyy-MM-dd"),
-        end: format(endOfMonth(now), "yyyy-MM-dd"),
-      };
-    }
-    if (dateFilterPreset === "last_month") {
-      const lm = subMonths(now, 1);
-      return {
-        start: format(startOfMonth(lm), "yyyy-MM-dd"),
-        end: format(endOfMonth(lm), "yyyy-MM-dd"),
-      };
-    }
-    return { start: undefined, end: undefined };
-  }, [dateFilterPreset]);
+    const resolved = getDateRangeYmd(dateFilter.preset, dateFilter.customFrom, dateFilter.customTo);
+    return {
+      start: resolved.fromDate || undefined,
+      end: resolved.toDate || undefined,
+    };
+  }, [dateFilter]);
 
   // Fetch Party Statement / Ledger rows
   const { data: rawRows = [], isLoading, refetch } = usePartyStatement(partyId, {
@@ -160,6 +151,12 @@ export function PartyLedgerAndStatement({
 
     setIsSubmittingPayment(true);
     try {
+      const rpcMethod =
+        paymentMethod === "bank_transfer"
+          ? "transfer"
+          : paymentMethod === "card" || paymentMethod === "easypaisa"
+            ? "online"
+            : paymentMethod;
       await recordPayment.mutateAsync({
         direction: partyType === "vendor" ? "out" : "in",
         amount: num,
@@ -168,7 +165,7 @@ export function PartyLedgerAndStatement({
         partyType,
         bookingId: bookingId || null,
         date: paymentDate,
-        method: paymentMethod,
+        method: rpcMethod,
         referenceNo: paymentRef.trim() || undefined,
         notes: paymentNotes.trim() || `Payment for ${partyName}`,
       });
@@ -357,16 +354,13 @@ export function PartyLedgerAndStatement({
           {/* Action & Filter Strip */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Select value={dateFilterPreset} onValueChange={(val: any) => setDateFilterPreset(val)}>
-                <SelectTrigger className="h-8 text-xs w-32">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Dates</SelectItem>
-                  <SelectItem value="this_month">This Month</SelectItem>
-                  <SelectItem value="last_month">Last Month</SelectItem>
-                </SelectContent>
-              </Select>
+              <DateRangeFilter
+                value={dateFilter}
+                onChange={setDateFilter}
+                defaultValue={{ preset: "all" }}
+                triggerClassName="h-8"
+                withinDialog
+              />
 
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
                 <input

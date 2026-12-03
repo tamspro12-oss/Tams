@@ -28,7 +28,6 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useRealtimeMultiTable } from "@/hooks/useRealtimeTable";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
-import { format, startOfMonth, endOfMonth } from "date-fns";
 import { useAgency } from "@/hooks/useAgency";
 import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
 import {
@@ -45,12 +44,8 @@ import {
   invalidateAllFinancialQueries,
   scheduleCoalescedFinancialRefresh,
 } from "@/lib/accountingEngine";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { Calendar as CalendarComponent } from "@/components/ui/calendar";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { getDateRangeYmd } from "@/lib/dateFilterUtils";
 import { toast } from "sonner";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { DashboardSkeleton } from "@/components/SkeletonLoaders";
@@ -61,15 +56,13 @@ export default function Dashboard() {
   const queryClient = useQueryClient();
   const { data: agencyId } = useCurrentAgencyId();
   const { data: agency } = useAgency();
-  const [selectedMonth, setSelectedMonth] = useState<Date>(() => getKarachiTodayNoon());
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
+    preset: "this_month",
+  });
 
-  const monthStartYmd = useMemo(
-    () => format(startOfMonth(selectedMonth), "yyyy-MM-dd"),
-    [selectedMonth]
-  );
-  const monthEndYmd = useMemo(
-    () => format(endOfMonth(selectedMonth), "yyyy-MM-dd"),
-    [selectedMonth]
+  const { fromDate: periodStartYmd, toDate: periodEndYmd } = useMemo(
+    () => getDateRangeYmd(dateFilter.preset, dateFilter.customFrom, dateFilter.customTo),
+    [dateFilter]
   );
 
   // 1. Unified Parties & Accounts (strictly scoped by agency_id)
@@ -78,12 +71,12 @@ export default function Dashboard() {
 
   // 2. Canonical Single-Source-of-Truth DB Financial Summary RPC
   const { data: rpcSummary } = useQuery({
-    queryKey: ["agency_financial_summary", agencyId, monthStartYmd, monthEndYmd],
+    queryKey: ["agency_financial_summary", agencyId, dateFilter.preset, periodStartYmd, periodEndYmd],
     queryFn: async () => {
       if (!agencyId) return null;
       const { data, error } = await (supabase as any).rpc("get_agency_financial_summary", {
-        p_start_date: monthStartYmd,
-        p_end_date: monthEndYmd,
+        p_start_date: periodStartYmd,
+        p_end_date: periodEndYmd,
         p_agency_id: agencyId,
       });
       if (error || !data) return null;
@@ -92,6 +85,7 @@ export default function Dashboard() {
         client_dues?: number;
         vendor_dues?: number;
         period_profit?: number;
+        all_profit?: number;
         todays_bookings?: number;
         overdue_count?: number;
       };
@@ -157,8 +151,8 @@ export default function Dashboard() {
         refunds: rawRefunds,
         clients: legacyClients,
         vendors: legacyVendors,
-        periodStartYmd: monthStartYmd,
-        periodEndYmd: monthEndYmd,
+        periodStartYmd: periodStartYmd || "1900-01-01",
+        periodEndYmd: periodEndYmd || "2999-12-31",
         todayYmd: getKarachiYmd(),
       }),
     [
@@ -169,15 +163,18 @@ export default function Dashboard() {
       rawRefunds,
       legacyClients,
       legacyVendors,
-      monthStartYmd,
-      monthEndYmd,
+      periodStartYmd,
+      periodEndYmd,
     ]
   );
 
   const cashAndBankTotal = rpcSummary?.cash_and_bank ?? localSummary.cashAndBank;
   const totalClientsPending = rpcSummary?.client_dues ?? localSummary.clientDues;
   const vendorPayables = rpcSummary?.vendor_dues ?? localSummary.vendorDues;
-  const profitThisMonth = rpcSummary?.period_profit ?? localSummary.periodProfit;
+  const profitThisMonth =
+    dateFilter.preset === "all"
+      ? rpcSummary?.all_profit ?? localSummary.allProfit
+      : rpcSummary?.period_profit ?? localSummary.periodProfit;
   const todayBookingsCount = rpcSummary?.todays_bookings ?? localSummary.todaysBookings;
   const overdueInvoicesCount = rpcSummary?.overdue_count ?? localSummary.overdueCount;
 
@@ -273,27 +270,12 @@ export default function Dashboard() {
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 font-medium shadow-xs bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
-                >
-                  <Calendar className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-400" />
-                  {format(selectedMonth, 'MMMM yyyy')}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="end">
-                <CalendarComponent
-                  mode="single"
-                  selected={selectedMonth}
-                  onSelect={(date) => date && setSelectedMonth(date)}
-                  initialFocus
-                  className="pointer-events-auto"
-                />
-              </PopoverContent>
-            </Popover>
+            <DateRangeFilter
+              value={dateFilter}
+              onChange={setDateFilter}
+              defaultValue={{ preset: "this_month" }}
+              align="end"
+            />
           </div>
         </div>
 
@@ -368,14 +350,33 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Card 4: PROFIT THIS MONTH */}
+          {/* Card 4: PROFIT */}
           <div
-            onClick={() => navigate(`/app/reports?tab=financial-reports&mode=booking_report&month=${format(selectedMonth, 'yyyy-MM')}`)}
+            onClick={() => {
+              const params = new URLSearchParams({
+                tab: "financial-reports",
+                mode: "booking_report",
+                date: dateFilter.preset,
+              });
+              if (dateFilter.preset === "custom" && dateFilter.customFrom) {
+                params.set("from", dateFilter.customFrom);
+                params.set("to", dateFilter.customTo || dateFilter.customFrom);
+              }
+              navigate(`/app/reports?${params.toString()}`);
+            }}
             className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-xs p-4 flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-emerald-500/50 cursor-pointer group"
           >
             <div className="flex justify-between items-center mb-2">
               <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase truncate">
-                Profit (Month)
+                {dateFilter.preset === "today"
+                  ? "Profit (Today)"
+                  : dateFilter.preset === "this_year"
+                    ? "Profit (Year)"
+                    : dateFilter.preset === "all"
+                      ? "Profit (All Time)"
+                      : dateFilter.preset === "custom"
+                        ? "Profit (Period)"
+                        : "Profit (Month)"}
               </span>
               <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <TrendingUp className="w-3.5 h-3.5" />

@@ -13,11 +13,10 @@ import { useAgency } from '@/hooks/useAgency';
 import { getAuthenticatedAgencyId } from '@/lib/agencyContext';
 import { handleSupabaseError } from '@/lib/supabaseErrorHandler';
 import {
-  DateFilter,
-  DEFAULT_DATE_FILTER,
-  DatePresetFilterValue,
+  DateRangeFilter,
+  type DateRangeFilterValue,
   getDateRangeForPreset,
-} from '@/components/DateFilter';
+} from '@/components/DateRangeFilter';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +31,7 @@ import {
 export default function EmailHistory() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [dateFilter, setDateFilter] = useState<DatePresetFilterValue>(DEFAULT_DATE_FILTER);
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: 'this_month' });
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'single' | 'bulk', id?: string }>({ type: 'single' });
   const queryClient = useQueryClient();
@@ -193,11 +192,12 @@ export default function EmailHistory() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Shared DateFilter */}
-          <DateFilter
+          {/* Shared DateRangeFilter */}
+          <DateRangeFilter
             value={dateFilter}
             onChange={setDateFilter}
-            triggerClassName="h-9 text-xs rounded-lg min-w-[130px]"
+            defaultValue={{ preset: 'this_month' }}
+            triggerClassName="h-9 text-xs rounded-lg"
           />
 
           <Select value={statusFilter} onValueChange={setStatusFilter}>

@@ -550,6 +550,7 @@ function notifyIndexNowForSlug(slug: string, status: BlogStatus): void {
 export async function createBlogAdmin(input: BlogPostInput): Promise<{
   post: BlogPost | null;
   error: string | null;
+  droppedFields?: string[];
 }> {
   try {
     const payload = buildBlogPayload(input, true);
@@ -559,8 +560,10 @@ export async function createBlogAdmin(input: BlogPostInput): Promise<{
       .select("*")
       .single();
 
+    let droppedFields: string[] | undefined;
     if (error && isMissingExtendedColumnError(error)) {
       const basePayload = buildBlogPayload(input, false);
+      droppedFields = Object.keys(payload).filter((k) => !(k in basePayload));
       const retry = await (supabase as any)
         .from("blog_posts")
         .insert(basePayload)
@@ -580,7 +583,7 @@ export async function createBlogAdmin(input: BlogPostInput): Promise<{
 
     const post = normalizeBlogRow(data as Record<string, unknown>);
     notifyIndexNowForSlug(post.slug, post.status);
-    return { post, error: null };
+    return { post, error: null, ...(droppedFields?.length ? { droppedFields } : {}) };
   } catch (err) {
     console.error("[TAMS Blogs Admin] createBlogAdmin exception:", err);
     return {
@@ -596,6 +599,7 @@ export async function updateBlogAdmin(
 ): Promise<{
   post: BlogPost | null;
   error: string | null;
+  droppedFields?: string[];
 }> {
   try {
     const payload = buildBlogPayload(input, true);
@@ -606,8 +610,10 @@ export async function updateBlogAdmin(
       .select("*")
       .single();
 
+    let droppedFields: string[] | undefined;
     if (error && isMissingExtendedColumnError(error)) {
       const basePayload = buildBlogPayload(input, false);
+      droppedFields = Object.keys(payload).filter((k) => !(k in basePayload));
       const retry = await (supabase as any)
         .from("blog_posts")
         .update(basePayload)
@@ -628,7 +634,7 @@ export async function updateBlogAdmin(
 
     const post = normalizeBlogRow(data as Record<string, unknown>);
     notifyIndexNowForSlug(post.slug, post.status);
-    return { post, error: null };
+    return { post, error: null, ...(droppedFields?.length ? { droppedFields } : {}) };
   } catch (err) {
     console.error("[TAMS Blogs Admin] updateBlogAdmin exception:", err);
     return {

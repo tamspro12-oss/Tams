@@ -26,6 +26,7 @@ import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
 import { UniversalPartySelect } from "@/components/parties/UniversalPartySelect";
 import { AgencyBankSelect } from "@/components/banks/AgencyBankSelect";
 import { supabase } from "@/integrations/supabase/client";
+import { sanitizeOrFilterValue } from "@/lib/postgrestFilter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { cleanPastedSearch } from "@/lib/searchUtils";
@@ -417,22 +418,26 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
       toast.error("Please enter an Invoice No, Ticket No, or PNR");
       return;
     }
+    if (!currentAgencyId) {
+      toast.error("Agency context not loaded yet. Please try again.");
+      return;
+    }
+    const safeQ = sanitizeOrFilterValue(q);
+    if (!safeQ) {
+      toast.error("Please enter a valid Invoice No, Ticket No, or PNR");
+      return;
+    }
 
     setIsSearching(true);
     try {
       // 1. booking_invoices table
-      let bQuery = (supabase as any)
+      const { data: bData } = await (supabase as any)
         .from("booking_invoices")
         .select("id, invoice_no, client_amount, paid_amount, party_id, pnr, party:parties!party_id(name)")
-        .or(`invoice_no.ilike.%${q}%,pnr.ilike.%${q}%,ticket_no.ilike.%${q}%`)
+        .eq("agency_id", currentAgencyId)
+        .or(`invoice_no.ilike.%${safeQ}%,pnr.ilike.%${safeQ}%,ticket_no.ilike.%${safeQ}%`)
         .limit(1)
         .maybeSingle();
-
-      if (currentAgencyId) {
-        bQuery = bQuery.eq("agency_id", currentAgencyId);
-      }
-
-      const { data: bData } = await bQuery;
 
       if (bData) {
         const total = Number(bData.client_amount) || 0;
@@ -466,7 +471,8 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
       const { data: invData } = await (supabase as any)
         .from("invoices")
         .select("id, invoice_number, amount, amount_paid, balance_due, client_id, item_description")
-        .ilike("invoice_number", `%${q}%`)
+        .eq("agency_id", currentAgencyId)
+        .ilike("invoice_number", `%${safeQ}%`)
         .limit(1)
         .maybeSingle();
 
@@ -476,6 +482,7 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
           const { data: cl } = await (supabase as any)
             .from("clients")
             .select("name")
+            .eq("agency_id", currentAgencyId)
             .eq("id", invData.client_id)
             .maybeSingle();
           if (cl?.name) clientName = cl.name;
@@ -620,8 +627,12 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
     }
 
     // CREATE MODE PATH
-    if (!partyId && !matchedInvoice?.clientName) {
-      toast.error("Please select a client or vendor, or link an invoice");
+    if (!partyId) {
+      toast.error(
+        matchedInvoice
+          ? "This legacy invoice has no linked party account. Please select a client or vendor before saving."
+          : "Please select a client or vendor, or link an invoice"
+      );
       return;
     }
     if ((paymentMode === "bank" || paymentMode === "transfer") && !selectedBank) {

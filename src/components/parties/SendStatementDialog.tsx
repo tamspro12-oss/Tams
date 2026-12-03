@@ -24,8 +24,8 @@ import {
   formatDrCrAmount,
   type PartyLedgerPartyInput,
   type PartyLedgerResult,
-  type StatementPeriodPreset,
 } from "@/lib/partyLedger";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
 import {
   AlertCircle,
   Calendar,
@@ -46,14 +46,6 @@ interface SendStatementDialogProps {
   initialCustomTo?: string;
 }
 
-const PERIOD_OPTIONS: Array<{ value: StatementPeriodPreset; label: string }> = [
-  { value: "this_month", label: "This month" },
-  { value: "last_month", label: "Last month" },
-  { value: "last_3_months", label: "Last 3 months" },
-  { value: "all_time", label: "All time" },
-  { value: "custom", label: "Custom range" },
-];
-
 export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
   open,
   onOpenChange,
@@ -67,9 +59,11 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
   const { getBrandingAsync } = useAgencyBranding();
   const queryClient = useQueryClient();
 
-  const [preset, setPreset] = useState<StatementPeriodPreset>("this_month");
-  const [customFrom, setCustomFrom] = useState<string>(initialCustomFrom || "");
-  const [customTo, setCustomTo] = useState<string>(initialCustomTo || "");
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
+    preset: "this_month",
+    customFrom: initialCustomFrom || undefined,
+    customTo: initialCustomTo || undefined,
+  });
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState<string>(party.email || "");
   const [busyAction, setBusyAction] = useState<"pdf" | "whatsapp" | "email" | null>(null);
@@ -87,9 +81,11 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
     if (!wasOpenRef.current || lastPartyIdRef.current !== party.id) {
       wasOpenRef.current = true;
       lastPartyIdRef.current = party.id;
-      setPreset("this_month");
-      setCustomFrom(initialCustomFrom || "");
-      setCustomTo(initialCustomTo || "");
+      setDateFilter({
+        preset: "this_month",
+        customFrom: initialCustomFrom || undefined,
+        customTo: initialCustomTo || undefined,
+      });
       setRecipientEmail(party.email || "");
       setShowEmailForm(false);
       setSendError(null);
@@ -101,11 +97,11 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
     return buildPartyStatement({
       party,
       ledger,
-      preset,
-      customFrom,
-      customTo,
+      preset: dateFilter.preset,
+      customFrom: dateFilter.customFrom,
+      customTo: dateFilter.customTo,
     });
-  }, [party, ledger, preset, customFrom, customTo]);
+  }, [party, ledger, dateFilter]);
 
   const buildPdfDoc = async () => {
     const branding = await getBrandingAsync();
@@ -125,7 +121,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
     }));
 
     const bfLabel =
-      preset === "all_time" ? "Opening Balance" : "Balance brought forward";
+      dateFilter.preset === "all" ? "Opening Balance" : "Balance brought forward";
 
     const { generateAccountStatementPdf, sanitizeFilename } = await import(
       "@/lib/reportPdfGenerator"
@@ -346,68 +342,15 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
               <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
               Choose statement period
             </Label>
-            <div
-              role="radiogroup"
-              aria-label="Statement period"
-              className="grid grid-cols-1 min-[375px]:grid-cols-2 md:grid-cols-3 gap-1.5"
-            >
-              {PERIOD_OPTIONS.map((opt) => {
-                const selected = preset === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => {
-                      setPreset(opt.value);
-                      setSendError(null);
-                    }}
-                    className={`h-8 px-2.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${selected
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background hover:bg-muted text-foreground border-border"
-                      }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {preset === "custom" && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
-                <div className="space-y-1">
-                  <Label htmlFor="stmt-from-date" className="text-[11px] font-medium">
-                    From
-                  </Label>
-                  <Input
-                    id="stmt-from-date"
-                    type="date"
-                    value={customFrom}
-                    onChange={(e) => {
-                      setCustomFrom(e.target.value);
-                      setSendError(null);
-                    }}
-                    className="h-11 md:h-8 text-base md:text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="stmt-to-date" className="text-[11px] font-medium">
-                    To
-                  </Label>
-                  <Input
-                    id="stmt-to-date"
-                    type="date"
-                    value={customTo}
-                    onChange={(e) => {
-                      setCustomTo(e.target.value);
-                      setSendError(null);
-                    }}
-                    className="h-11 md:h-8 text-base md:text-xs"
-                  />
-                </div>
-              </div>
-            )}
+            <DateRangeFilter
+              value={dateFilter}
+              onChange={(next) => {
+                setDateFilter(next);
+                setSendError(null);
+              }}
+              defaultValue={{ preset: "this_month" }}
+              withinDialog
+            />
 
             {/* One-line summary under the choice */}
             <p className="text-xs text-muted-foreground pt-0.5">
@@ -433,7 +376,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
             <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">
-                  {preset === "all_time" ? "Opening balance" : "Balance brought forward"}
+                  {dateFilter.preset === "all" ? "Opening balance" : "Balance brought forward"}
                 </span>
                 <span className="font-mono font-semibold text-foreground">
                   {statement.broughtForwardFormatted}

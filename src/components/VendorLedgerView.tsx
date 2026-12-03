@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { 
   Table, 
@@ -15,27 +13,18 @@ import {
   Receipt, 
   TrendingUp, 
   TrendingDown,
-  Calendar,
-  Filter,
-  ChevronDown
 } from "lucide-react";
-import { format, parseISO, isWithinInterval, startOfMonth, endOfMonth, subMonths } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { useVendorPaymentHistoryLocal } from "@/hooks/useLocalPaymentHistory";
 import { useClients } from "@/hooks/useStorage";
-import { isInvoiceVoidedOrRefunded, getKarachiTodayNoon } from "@/lib/accountingEngine";
-import { 
-  DropdownMenu, 
-  DropdownMenuContent, 
-  DropdownMenuItem, 
-  DropdownMenuTrigger 
-} from "@/components/ui/dropdown-menu";
+import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { isDateWithinPreset } from "@/lib/dateFilterUtils";
 
 interface VendorLedgerViewProps {
   vendorId: string;
   vendorName: string;
 }
-
-type DateFilter = 'all' | 'this_month' | 'last_month' | 'last_3_months';
 
 interface LedgerEntry {
   id: string;
@@ -50,7 +39,7 @@ interface LedgerEntry {
 export function VendorLedgerView({ vendorId, vendorName }: VendorLedgerViewProps) {
   const { history, isLoading } = useVendorPaymentHistoryLocal(vendorId);
   const { clients } = useClients();
-  const [dateFilter, setDateFilter] = useState<DateFilter>('all');
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: 'all' });
 
   // Build ledger entries from existing data (read-only)
   const ledgerEntries = useMemo((): LedgerEntry[] => {
@@ -103,35 +92,16 @@ export function VendorLedgerView({ vendorId, vendorName }: VendorLedgerViewProps
     return entries;
   }, [clients, history, vendorId]);
 
-  // Filter entries by date (Asia/Karachi)
+  // Filter entries by date via shared dateFilterUtils (Asia/Karachi)
   const filteredEntries = useMemo(() => {
-    if (dateFilter === 'all') return ledgerEntries;
-
-    const now = getKarachiTodayNoon();
-    let fromDate: Date;
-    let toDate = endOfMonth(now);
-
-    switch (dateFilter) {
-      case 'this_month':
-        fromDate = startOfMonth(now);
-        toDate = endOfMonth(now);
-        break;
-      case 'last_month':
-        fromDate = startOfMonth(subMonths(now, 1));
-        toDate = endOfMonth(subMonths(now, 1));
-        break;
-      case 'last_3_months':
-        fromDate = startOfMonth(subMonths(now, 2));
-        toDate = endOfMonth(now);
-        break;
-      default:
-        return ledgerEntries;
-    }
-
-    return ledgerEntries.filter(entry => {
-      const entryDate = parseISO(entry.date);
-      return isWithinInterval(entryDate, { start: fromDate, end: toDate });
-    });
+    return ledgerEntries.filter((entry) =>
+      isDateWithinPreset(
+        entry.date,
+        dateFilter.preset,
+        dateFilter.customFrom,
+        dateFilter.customTo
+      )
+    );
   }, [ledgerEntries, dateFilter]);
 
   // Calculate totals
@@ -145,15 +115,6 @@ export function VendorLedgerView({ vendorId, vendorName }: VendorLedgerViewProps
     const balance = totalDebits - totalCredits;
     return { totalDebits, totalCredits, balance };
   }, [filteredEntries]);
-
-  const getFilterLabel = (filter: DateFilter): string => {
-    switch (filter) {
-      case 'all': return 'All Time';
-      case 'this_month': return 'This Month';
-      case 'last_month': return 'Last Month';
-      case 'last_3_months': return 'Last 3 Months';
-    }
-  };
 
   if (isLoading) {
     return (
@@ -191,29 +152,13 @@ export function VendorLedgerView({ vendorId, vendorName }: VendorLedgerViewProps
           <span>Vendor Ledger ({filteredEntries.length} entries)</span>
         </div>
         
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-7 text-xs">
-              <Filter className="w-3 h-3 mr-1" />
-              {getFilterLabel(dateFilter)}
-              <ChevronDown className="w-3 h-3 ml-1" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setDateFilter('all')}>
-              All Time
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setDateFilter('this_month')}>
-              This Month
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setDateFilter('last_month')}>
-              Last Month
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setDateFilter('last_3_months')}>
-              Last 3 Months
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <DateRangeFilter
+          value={dateFilter}
+          onChange={setDateFilter}
+          defaultValue={{ preset: 'all' }}
+          triggerClassName="h-8"
+          align="end"
+        />
       </div>
 
       {/* Ledger Table */}

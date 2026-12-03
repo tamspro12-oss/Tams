@@ -116,45 +116,9 @@ export function ClientPaymentDialog({ client, open, onOpenChange }: ClientPaymen
           },
           {
             legacyFallback: async () => {
-              await updateClient.mutateAsync({
-                id: client.id,
-                client: {
-                  ...client,
-                  amount_paid: newTotalPaid,
-                  payment_status: paymentStatus,
-                },
-              });
-
-              if (additionalPayment > 0) {
-                await addPaymentHistory.mutateAsync({
-                  client_id: client.id,
-                  payment_amount: additionalPayment,
-                  payment_type: paymentType,
-                  payment_date: todayYmd,
-                  notes: `Payment of ₨${additionalPayment.toLocaleString()}`,
-                  payment_mode: paymentMode,
-                  bank_name: paymentMode === "bank" ? bankName : null,
-                });
-
-                try {
-                  await supabase.from("transactions").insert({
-                    agency_id: client.agency_id,
-                    date: todayYmd,
-                    type: "payment_in",
-                    party_id: client.id,
-                    party_type: "client",
-                    booking_id: client.id,
-                    debit: additionalPayment,
-                    credit: 0,
-                    method: paymentMode || "cash",
-                    reference_no: client.pnr,
-                    notes: `Payment for booking #${client.pnr || client.name}`,
-                  });
-                } catch (err) {
-                  console.warn("Unified transactions sync notice:", err);
-                }
-              }
-              return { _alreadyToasted: true };
+              throw new Error(
+                "Atomic client payment RPC is unavailable. Please run the latest database migrations or contact support."
+              );
             },
           }
         );

@@ -377,8 +377,10 @@ export function useTransactionMutations() {
 
   const invalidateAllFinance = (scope: FinancialRefreshScope = "all") => {
     refreshAffectedFinancialQueries(queryClient, scope, agencyId);
-    queryClient.invalidateQueries({ queryKey: ["client_payment_history"] });
-    queryClient.invalidateQueries({ queryKey: ["vendor_payment_history"] });
+    queryClient.invalidateQueries({ queryKey: ["clientPaymentHistory"] });
+    queryClient.invalidateQueries({ queryKey: ["vendorPaymentHistory"] });
+    queryClient.invalidateQueries({ queryKey: ["all-client-payment-history"] });
+    queryClient.invalidateQueries({ queryKey: ["all-vendor-payment-history"] });
   };
 
   // Record Payment (Received or Paid)

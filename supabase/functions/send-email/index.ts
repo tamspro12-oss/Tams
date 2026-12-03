@@ -267,10 +267,13 @@ const handler = async (req: Request): Promise<Response> => {
       }
 
       // Sync display sender address on agencies.email and clear plaintext agencies.email_password
-      await supabaseAdmin
+      const { error: agencySyncErr } = await supabaseAdmin
         .from("agencies")
         .update({ email: cleanGmail, email_password: null })
         .eq("id", agencyId);
+      if (agencySyncErr) {
+        console.error("[send-email] Failed to sync agencies.email:", agencySyncErr);
+      }
 
       return jsonResponse({
         success: true,
@@ -289,11 +292,28 @@ const handler = async (req: Request): Promise<Response> => {
           403
         );
       }
-      await supabaseAdmin.from("agency_email_settings").delete().eq("agency_id", agencyId);
-      await supabaseAdmin
+      const { error: delSettingsErr } = await supabaseAdmin
+        .from("agency_email_settings")
+        .delete()
+        .eq("agency_id", agencyId);
+      if (delSettingsErr) {
+        console.error("[send-email] Failed to delete agency_email_settings:", delSettingsErr);
+        return jsonResponse(
+          { success: false, error: "Could not disconnect Gmail settings." },
+          500
+        );
+      }
+      const { error: clearLegacyErr } = await supabaseAdmin
         .from("agencies")
         .update({ email_password: null })
         .eq("id", agencyId);
+      if (clearLegacyErr) {
+        console.error("[send-email] Failed to clear legacy email_password:", clearLegacyErr);
+        return jsonResponse(
+          { success: false, error: "Could not clear legacy Gmail credentials." },
+          500
+        );
+      }
 
       return jsonResponse({
         success: true,
@@ -321,11 +341,13 @@ const handler = async (req: Request): Promise<Response> => {
         }
       } else {
         // Decrypt pgcrypto row saved via SQL RPC fallback
-        const { data: rpcDecrypted } = await supabaseAdmin.rpc(
+        const { data: rpcDecrypted, error: rpcDecryptErr } = await supabaseAdmin.rpc(
           "service_decrypt_agency_email_password",
           { p_agency_id: agencyId }
         );
-        if (typeof rpcDecrypted === "string" && rpcDecrypted.length > 0) {
+        if (rpcDecryptErr) {
+          console.error("[send-email] service_decrypt_agency_email_password failed:", rpcDecryptErr);
+        } else if (typeof rpcDecrypted === "string" && rpcDecrypted.length > 0) {
           senderPassword = rpcDecrypted;
         }
       }
@@ -350,11 +372,16 @@ const handler = async (req: Request): Promise<Response> => {
             },
             { onConflict: "agency_id" }
           );
-          if (!migErr) {
-            await supabaseAdmin
+          if (migErr) {
+            console.error("[send-email] Opportunistic credential migration upsert failed:", migErr);
+          } else {
+            const { error: clearErr } = await supabaseAdmin
               .from("agencies")
               .update({ email_password: null })
               .eq("id", agencyId);
+            if (clearErr) {
+              console.error("[send-email] Failed to clear legacy email_password after upgrade:", clearErr);
+            }
           }
         } catch {
           // Non-blocking opportunistic upgrade

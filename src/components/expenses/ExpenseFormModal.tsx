@@ -27,7 +27,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CopyValue } from "@/components/ui/CopyValue";
 import { DocumentNumberControl } from "@/components/ui/DocumentNumberControl";
-import { withDuplicateRetry } from "@/lib/supabaseErrorHandler";
 import {
   createRequestId,
   rpcWithPreSqlFallback,
@@ -93,20 +92,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [startDate, setStartDate] = useState<string>(
     () => getTodayDateString()
   );
-  const [endDate, setEndDate] = useState<string>("");
-  const [nextDueDate, setNextDueDate] = useState<string>("");
-
-  // Auto-calculated next due date based on startDate and frequency
-  useEffect(() => {
-    if (!startDate) return;
-    const d = new Date(startDate);
-    if (isNaN(d.getTime())) return;
-    if (frequency === "Daily") d.setDate(d.getDate() + 1);
-    else if (frequency === "Weekly") d.setDate(d.getDate() + 7);
-    else if (frequency === "Monthly") d.setMonth(d.getMonth() + 1);
-    else if (frequency === "Yearly") d.setFullYear(d.getFullYear() + 1);
-    setNextDueDate(d.toISOString().slice(0, 10));
-  }, [startDate, frequency]);
 
   // Dialogs
   const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
@@ -196,11 +181,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       return;
     }
 
-    if (expenseMode === "recurring" && endDate && startDate && endDate < startDate) {
-      toast.error("Recurring end date cannot be earlier than start date");
-      return;
-    }
-
     if (isManualExpenseNo) {
       const customNo = manualExpenseNo.trim();
       if (!customNo) {
@@ -244,7 +224,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       fallbackErrorMessage: "Failed to record expense. Please try again.",
       execute: async (requestId) => {
         if (isRecurring) {
-          return await rpcWithPreSqlFallback(
+          const data = await rpcWithPreSqlFallback(
             supabase as any,
             "record_expense",
             {
@@ -255,46 +235,14 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
               p_recurring_parent_id: null,
             },
             {
+              legacyParams: legacyRpcParams,
               isAutoMode: !isManualExpenseNo,
-              legacyFallback: async () => {
-                // Pre-SQL fallback if new `record_expense` recurring overload is not deployed yet
-                let activeAgencyId = currentAgencyId;
-                if (!activeAgencyId) {
-                  const { getAuthenticatedAgencyId } = await import("@/lib/agencyContext");
-                  activeAgencyId = await getAuthenticatedAgencyId();
-                }
-                if (!activeAgencyId) {
-                  throw new Error("Unable to identify active agency account.");
-                }
-                const recurringPayload: any = {
-                  agency_id: activeAgencyId,
-                  expense_type: category,
-                  amount: numAmount,
-                  payment_mode: paymentMode,
-                  bank_name: paymentMode === "bank" ? selectedBank : null,
-                  expense_date: startDate || expenseDate,
-                  notes: combinedNotes,
-                  is_recurring: true,
-                  recurring_frequency: frequency.toLowerCase(),
-                  recurring_parent_id: null,
-                  is_paid: true,
-                  reference_number: isManualExpenseNo ? manualExpenseNo.trim() : null,
-                };
-                return await withDuplicateRetry(
-                  async () => {
-                    const { data, error } = await (supabase as any)
-                      .from("expenses")
-                      .insert(recurringPayload)
-                      .select()
-                      .single();
-                    if (error) throw error;
-                    return data;
-                  },
-                  { isAutoMode: !isManualExpenseNo }
-                );
-              },
             }
           );
+          if (data && data.success === false) {
+            throw new Error(data.error || "Failed to save expense");
+          }
+          return data;
         }
 
         const data = await rpcWithPreSqlFallback(
@@ -342,10 +290,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     return Boolean(
       (parseFloat(amount) || 0) > 0 ||
       referenceNo.trim() ||
-      notes.trim() ||
-      endDate
+      notes.trim()
     );
-  }, [amount, referenceNo, notes, endDate]);
+  }, [amount, referenceNo, notes]);
 
   useFormKeyboardNav({
     containerRef: formRef,
@@ -522,9 +469,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
               </div>
             </div>
 
-            {/* If Recurring Expense: extra compact inline row with frequency, start date, end date, next due date */}
+            {/* If Recurring Expense: extra compact inline row with frequency and start date */}
             {expenseMode === "recurring" && (
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end pt-1">
                 <div>
                   <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Frequency
@@ -551,30 +498,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
                     className="h-8 text-xs mt-0.5"
-                  />
-                </div>
-
-                <div>
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    End Date (Optional)
-                  </Label>
-                  <Input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="h-8 text-xs mt-0.5"
-                  />
-                </div>
-
-                <div>
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Next Due Date
-                  </Label>
-                  <Input
-                    type="date"
-                    value={nextDueDate}
-                    onChange={(e) => setNextDueDate(e.target.value)}
-                    className="h-8 text-xs mt-0.5 bg-slate-50 dark:bg-slate-900 font-mono"
                   />
                 </div>
               </div>

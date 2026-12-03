@@ -26,6 +26,8 @@ import {
   Users,
 } from "lucide-react";
 import { useAgencyLedger, useAccounts, useTransactionMutations, TransactionItem } from "@/hooks/useUnifiedTransactions";
+import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { getDateRangeYmd } from "@/lib/dateFilterUtils";
 import { useClients, useVendors } from "@/hooks/useStorage";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
 import {
@@ -63,7 +65,7 @@ interface AgencyLedgerTabProps {
 
 export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedgerTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilterPreset, setDateFilterPreset] = useState<"all" | "this_month" | "last_month" | "today">("this_month");
+  const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({ preset: "this_month" });
   const [selectedAccount, setSelectedAccount] = useState<string>("all");
   const [selectedType, setSelectedType] = useState<string>("all");
   const [selectedPartyFilter, setSelectedPartyFilter] = useState<string>("all");
@@ -77,28 +79,14 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
   const { getBrandingAsync } = useAgencyBranding();
   const { reverseTransaction } = useTransactionMutations();
 
-  // Date range calculation (Asia/Karachi timezone)
+  // Date range calculation via shared dateFilterUtils helper (Asia/Karachi timezone)
   const dateRange = useMemo(() => {
-    const now = getKarachiTodayNoon();
-    if (dateFilterPreset === "today") {
-      const todayStr = getKarachiYmd(now);
-      return { start: todayStr, end: todayStr };
-    }
-    if (dateFilterPreset === "this_month") {
-      return {
-        start: format(startOfMonth(now), "yyyy-MM-dd"),
-        end: format(endOfMonth(now), "yyyy-MM-dd"),
-      };
-    }
-    if (dateFilterPreset === "last_month") {
-      const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      return {
-        start: format(startOfMonth(lastMonth), "yyyy-MM-dd"),
-        end: format(endOfMonth(lastMonth), "yyyy-MM-dd"),
-      };
-    }
-    return { start: undefined, end: undefined };
-  }, [dateFilterPreset]);
+    const resolved = getDateRangeYmd(dateFilter.preset, dateFilter.customFrom, dateFilter.customTo);
+    return {
+      start: resolved.fromDate || undefined,
+      end: resolved.toDate || undefined,
+    };
+  }, [dateFilter]);
 
   // Fetch unified agency transactions
   const { data: transactions = [], isLoading } = useAgencyLedger({
@@ -403,17 +391,12 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
               {/* Filters stack on <375px, 2-col on <768px, row on desktop */}
               <div className="grid grid-cols-1 min-[375px]:grid-cols-2 md:flex md:flex-wrap xl:flex-nowrap items-center gap-2 flex-1 min-w-0">
                 {/* Date Preset */}
-                <Select value={dateFilterPreset} onValueChange={(val: any) => setDateFilterPreset(val)}>
-                  <SelectTrigger className="h-11 md:h-8 text-sm md:text-xs w-full md:w-28 xl:w-32">
-                    <SelectValue placeholder="Period" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="today">Today</SelectItem>
-                    <SelectItem value="this_month">This Month</SelectItem>
-                    <SelectItem value="last_month">Last Month</SelectItem>
-                    <SelectItem value="all">All Dates</SelectItem>
-                  </SelectContent>
-                </Select>
+                <DateRangeFilter
+                  value={dateFilter}
+                  onChange={setDateFilter}
+                  defaultValue={{ preset: "this_month" }}
+                  triggerClassName="h-11 md:h-8"
+                />
 
                 {/* Party Scope */}
                 <Select value={selectedPartyFilter} onValueChange={setSelectedPartyFilter}>

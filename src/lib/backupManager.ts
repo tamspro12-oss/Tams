@@ -9,6 +9,17 @@ export interface BackupExtraData {
   transactions?: any[];
   accounts?: any[];
   queries?: any[];
+  refunds?: any[];
+  quotations?: any[];
+  vouchers?: any[];
+  reminders?: any[];
+  reminderSettings?: any[];
+  agencyBanks?: any[];
+  openingBalances?: any[];
+  cashBankEntries?: any[];
+  agencyTemplates?: any[];
+  documentEditHistory?: any[];
+  errors?: Record<string, string>;
 }
 
 export class BackupManager {
@@ -67,6 +78,16 @@ export class BackupManager {
         transactions: extra?.transactions || [],
         accounts: extra?.accounts || [],
         queries: extra?.queries || [],
+        refunds: extra?.refunds || [],
+        quotations: extra?.quotations || [],
+        vouchers: extra?.vouchers || [],
+        reminders: extra?.reminders || [],
+        reminder_settings: extra?.reminderSettings || [],
+        agency_banks: extra?.agencyBanks || [],
+        opening_balances: extra?.openingBalances || [],
+        cash_bank_entries: extra?.cashBankEntries || [],
+        agency_templates: extra?.agencyTemplates || [],
+        document_edit_history: extra?.documentEditHistory || [],
       },
       metadata: {
         clientCount: clients?.length || 0,
@@ -79,7 +100,18 @@ export class BackupManager {
         transactionCount: extra?.transactions?.length || 0,
         accountCount: extra?.accounts?.length || 0,
         queryCount: extra?.queries?.length || 0,
-      }
+        refundCount: extra?.refunds?.length || 0,
+        quotationCount: extra?.quotations?.length || 0,
+        legacyVoucherCount: extra?.vouchers?.length || 0,
+        reminderCount: extra?.reminders?.length || 0,
+        reminderSettingsCount: extra?.reminderSettings?.length || 0,
+        agencyBankCount: extra?.agencyBanks?.length || 0,
+        openingBalanceCount: extra?.openingBalances?.length || 0,
+        cashBankEntryCount: extra?.cashBankEntries?.length || 0,
+        agencyTemplateCount: extra?.agencyTemplates?.length || 0,
+        documentEditHistoryCount: extra?.documentEditHistory?.length || 0,
+      },
+      ...(extra?.errors && Object.keys(extra.errors).length > 0 ? { errors: extra.errors } : {}),
     };
 
     return backup;

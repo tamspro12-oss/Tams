@@ -472,7 +472,7 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
       return;
     }
 
-    if (clientAmt > 0 && paymentMode === "bank" && !selectedBank) {
+    if (actionType !== "void" && clientAmt > 0 && paymentMode === "bank" && !selectedBank) {
       toast.error("Please select a bank account");
       return;
     }
@@ -497,12 +497,12 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
       .join(" | ");
 
     const resolvedAccountId =
-      clientAmt > 0
+      actionType !== "void" && clientAmt > 0
         ? resolveAccountIdForPayment(accounts, paymentMode, selectedBank)
         : null;
 
     const legacyParams = {
-      p_amount: clientAmt,
+      p_amount: actionType === "void" ? 0 : clientAmt,
       p_account_id: resolvedAccountId,
       p_party_id: matchedBooking?.partyId || null,
       p_party_type: "client",
@@ -515,11 +515,11 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
       p_notes: combinedNotes || null,
       p_action_type: actionType,
       p_vendor_refund_amount: vendorRefAmt,
-      p_deductions: deductions,
+      p_deductions: actionType === "void" ? clientAmt : deductions,
       p_bank_name: paymentMode === "bank" ? selectedBank || null : null,
       p_party_name: partyName || null,
       p_invoice_search: invoiceSearch || null,
-      p_void_invoice: actionType === "void",
+      p_void_invoice: actionType === "void" ? true : null,
       p_is_manual: isManualRecordNo,
     };
 

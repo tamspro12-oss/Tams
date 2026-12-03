@@ -298,6 +298,7 @@ export const AddPartyDialog: React.FC<AddPartyDialogProps> = ({
                 <SelectContent>
                   <SelectItem value="client">Client</SelectItem>
                   <SelectItem value="vendor">Vendor</SelectItem>
+                  <SelectItem value="both">Both</SelectItem>
                 </SelectContent>
               </Select>
             </div>

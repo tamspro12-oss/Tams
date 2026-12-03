@@ -91,6 +91,9 @@ export function NotificationPreferences() {
           <Sliders className="w-4 h-4 text-primary" />
           Notification Preferences
         </CardTitle>
+        <p className="text-xs text-muted-foreground mt-1">
+          Alerts appear in-app while TAMS Pro is open; browser permission is saved for future updates.
+        </p>
       </CardHeader>
       <CardContent className="p-4 sm:p-5 space-y-3">
         {/* Slim rows: title + one-line description + switch on the right */}

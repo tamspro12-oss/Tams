@@ -41,7 +41,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { CopyValue } from "@/components/ui/CopyValue";
 import { matchesSmartSearch } from "@/lib/searchUtils";
-import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
+import { format, startOfMonth, endOfMonth } from "date-fns";
+import { isDateWithinPreset, type DateRangePreset } from "@/lib/dateFilterUtils";
 import {
   buildAccountStatementRows,
   filterAccountStatementRows,
@@ -265,6 +266,22 @@ export default function ReportsHub() {
       }
     }
 
+    const dateParam = searchParams.get("date");
+    if (
+      dateParam === "today" ||
+      dateParam === "this_month" ||
+      dateParam === "this_year" ||
+      dateParam === "all" ||
+      dateParam === "custom"
+    ) {
+      setFilters((prev) => ({
+        ...prev,
+        dateRange: dateParam as DateRangePreset,
+        startDate: searchParams.get("from") || prev.startDate,
+        endDate: searchParams.get("to") || prev.endDate,
+      }));
+    }
+
     const monthParam = searchParams.get("month");
     if (monthParam) {
       try {
@@ -471,35 +488,15 @@ export default function ReportsHub() {
     },
   });
 
-  // Date check helper adhering to Asia/Karachi calendar date
+  // Date check helper adhering to shared dateFilterUtils (Asia/Karachi calendar date)
   const isDateInRange = (dateStr?: string) => {
     if (!dateStr) return true;
-    if (filters.dateRange === "all") return true;
-    const d = getKarachiYmd(dateStr);
-    if (!d) return false;
-    const now = getKarachiTodayNoon();
-
-    if (filters.dateRange === "today") {
-      const todayStr = getKarachiYmd(now);
-      return d === todayStr;
-    }
-    if (filters.dateRange === "this_month") {
-      const monthStart = format(startOfMonth(now), "yyyy-MM-dd");
-      const monthEnd = format(endOfMonth(now), "yyyy-MM-dd");
-      return d >= monthStart && d <= monthEnd;
-    }
-    if (filters.dateRange === "last_month") {
-      const lastMonth = subMonths(now, 1);
-      const monthStart = format(startOfMonth(lastMonth), "yyyy-MM-dd");
-      const monthEnd = format(endOfMonth(lastMonth), "yyyy-MM-dd");
-      return d >= monthStart && d <= monthEnd;
-    }
-    if (filters.dateRange === "custom") {
-      if (filters.startDate && d < filters.startDate) return false;
-      if (filters.endDate && d > filters.endDate) return false;
-      return true;
-    }
-    return true;
+    return isDateWithinPreset(
+      dateStr,
+      filters.dateRange,
+      filters.startDate,
+      filters.endDate
+    );
   };
 
   // Apply Shared Filters across Invoices
@@ -2268,7 +2265,7 @@ export default function ReportsHub() {
                   </span>
                 </div>
 
-                {filteredInvoices.length === 0 ? (
+                {activeFilteredInvoices.length === 0 ? (
                   <EmptyState
                     type="filtered"
                     title="No income recorded for this period"
@@ -2280,7 +2277,7 @@ export default function ReportsHub() {
                       <BarChart
                         data={(() => {
                           const monthMap = new Map<string, any>();
-                          filteredInvoices.forEach((inv: any) => {
+                          activeFilteredInvoices.forEach((inv: any) => {
                             const d = inv.invoice_date || "";
                             if (!d) return;
                             const mKey = d.slice(0, 7);
@@ -2365,7 +2362,7 @@ export default function ReportsHub() {
                     <tbody className="divide-y divide-border/60">
                       {(() => {
                         const monthMap = new Map<string, any>();
-                        filteredInvoices.forEach((inv: any) => {
+                        activeFilteredInvoices.forEach((inv: any) => {
                           const d = inv.invoice_date || "";
                           if (!d) return;
                           const mKey = d.slice(0, 7);
