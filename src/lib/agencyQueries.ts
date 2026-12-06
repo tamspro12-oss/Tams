@@ -46,7 +46,7 @@ export async function fetchAgencyRefunds(agencyId: string) {
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-  return data || [];
+  return (data || []).filter((r: any) => !r?.is_deleted);
 }
 
 export async function fetchAgencyClients(agencyId: string) {

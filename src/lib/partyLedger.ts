@@ -2,6 +2,15 @@ import { format, parseISO, isValid } from "date-fns";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
 import { getDateRangeYmd, type DateRangePreset } from "@/lib/dateFilterUtils";
 import { getKarachiTodayNoon, getKarachiYmd } from "@/lib/karachiTime";
+import {
+  computeInvoiceRefundAccounting,
+  getRefundClientAmount,
+  getRefundServiceCharge,
+  getRefundVendorAmount,
+  isRefundDeleted,
+  isVendorRefundPending,
+  isVendorRefundReceived,
+} from "@/lib/refundUtils";
 import { matchesSmartSearch } from "@/lib/searchUtils";
 
 export interface PartyLedgerPartyInput {
@@ -274,9 +283,16 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
   }
 
   const refundByBookingId = new Map<string, any>();
+  const refundsByBookingId = new Map<string, any[]>();
   for (const r of refunds) {
-    if (r?.booking_id && !refundByBookingId.has(r.booking_id)) {
-      refundByBookingId.set(r.booking_id, r);
+    if (!r || isRefundDeleted(r)) continue;
+    if (r?.booking_id) {
+      if (!refundByBookingId.has(r.booking_id)) {
+        refundByBookingId.set(r.booking_id, r);
+      }
+      const list = refundsByBookingId.get(r.booking_id) || [];
+      list.push(r);
+      refundsByBookingId.set(r.booking_id, list);
     }
   }
 
@@ -307,7 +323,9 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
   for (const inv of bookingInvoices) {
     const invDate = toYmdSafe(inv.invoice_date || inv.created_at, todayFallback);
     const createdMs = toTimestampMs(invDate, inv.created_at);
-    const isVoided = isInvoiceVoidedOrRefunded(inv);
+    const invRefunds = refundsByBookingId.get(inv.id) || [];
+    const invRefundAcct = computeInvoiceRefundAccounting(inv, invRefunds);
+    const isVoided = isInvoiceVoidedOrRefunded(inv) || invRefundAcct.isFullCancellation;
     const linkedVoidRec = voidRecByInvoiceId.get(inv.id);
     const linkedRefund = refundByBookingId.get(inv.id);
     const rawVoidDate = toYmdSafe(
@@ -416,8 +434,8 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
         ? "Adjustment (CRV)"
         : "Adjustment (CPV)"
       : dir === "received"
-      ? "Receipt (CRV)"
-      : "Payment (CPV)";
+        ? "Receipt (CRV)"
+        : "Payment (CPV)";
 
     const descParts = [
       pv.adjustment_reason || null,
@@ -466,8 +484,9 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
     }
   }
 
-  // 4. Refunds (cash refunds back to client & vendor refunds received from vendor)
+  // 4. Refunds (cash refunds back to client, retained service charges, & vendor refunds)
   for (const r of refunds) {
+    if (!r || isRefundDeleted(r)) continue;
     const linkedInv = r.booking_id ? invById.get(r.booking_id) : null;
     const linkedVoidRec =
       (r.booking_id && voidRecByInvoiceId.get(r.booking_id)) ||
@@ -482,10 +501,42 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
       r.client_id === party.id ||
       linkedInv?.party_id === party.id;
     const isVendorSide =
-      linkedInv?.vendor_id === party.id || linkedVoidRec?.vendor_id === party.id;
+      r.vendor_id === party.id ||
+      linkedInv?.vendor_id === party.id ||
+      linkedVoidRec?.vendor_id === party.id;
 
-    const clientRefundAmt = roundMoney(Number(r.client_refund_amount ?? r.refund_amount) || 0);
-    const vendorRefundAmt = roundMoney(Number(r.vendor_refund_amount) || 0);
+    const clientRefundAmt = roundMoney(getRefundClientAmount(r));
+    const serviceChargeAmt = roundMoney(getRefundServiceCharge(r));
+    const vendorRefundAmt = roundMoney(getRefundVendorAmount(r));
+
+    const linkedInvAcct = linkedInv
+      ? computeInvoiceRefundAccounting(linkedInv, refundsByBookingId.get(linkedInv.id) || [])
+      : null;
+
+    if (
+      isClientSide &&
+      linkedInv &&
+      !isInvoiceVoidedOrRefunded(linkedInv) &&
+      !linkedInvAcct?.isFullCancellation &&
+      String(r.refund_type || "refund").toLowerCase() !== "void" &&
+      clientRefundAmt + serviceChargeAmt > 0
+    ) {
+      rawEntries.push({
+        id: `ref-partial-ret-${r.id}`,
+        date: rDate,
+        type: "Partial Return",
+        category: "refund",
+        reference: r.refund_no || "REF",
+        description: `Partial refund reversal on ${linkedInv.invoice_no || "invoice"}`,
+        debit: 0,
+        credit: roundMoney(clientRefundAmt + serviceChargeAmt),
+        isOpening: false,
+        sourceKind: "refund",
+        sourceRecord: r,
+        createdAtMs: createdMs,
+        typeSortRank: 3,
+      });
+    }
 
     if (isClientSide && clientRefundAmt > 0) {
       const desc = [
@@ -509,7 +560,25 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
         isOpening: false,
         sourceKind: "refund",
         sourceRecord: r,
-        createdAtMs: createdMs,
+        createdAtMs: createdMs + 1,
+        typeSortRank: 3,
+      });
+    }
+
+    if (isClientSide && serviceChargeAmt > 0) {
+      rawEntries.push({
+        id: `ref-sc-${r.id}`,
+        date: rDate,
+        type: "Service Charge",
+        category: "refund",
+        reference: r.refund_no || "REF",
+        description: `Service Charge / Deduction retained${linkedInv?.invoice_no ? ` · Inv: ${linkedInv.invoice_no}` : ""}`,
+        debit: serviceChargeAmt,
+        credit: 0,
+        isOpening: false,
+        sourceKind: "refund",
+        sourceRecord: r,
+        createdAtMs: createdMs + 2,
         typeSortRank: 3,
       });
     }
@@ -523,21 +592,39 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
         .filter(Boolean)
         .join(" · ");
 
-      rawEntries.push({
-        id: `ref-vendor-${r.id}`,
-        date: rDate,
-        type: "Vendor Refund",
-        category: "refund",
-        reference: r.refund_no || "REF",
-        description: desc || "Vendor refund",
-        debit: 0,
-        credit: vendorRefundAmt,
-        isOpening: false,
-        sourceKind: "refund",
-        sourceRecord: r,
-        createdAtMs: createdMs,
-        typeSortRank: 3,
-      });
+      if (isVendorRefundReceived(r)) {
+        rawEntries.push({
+          id: `ref-vendor-${r.id}`,
+          date: toYmdSafe(r.vendor_refund_received_at || rDate, rDate),
+          type: "Vendor Refund",
+          category: "refund",
+          reference: r.vendor_refund_ref_no || r.refund_no || "REF",
+          description: desc || "Vendor refund received",
+          debit: 0,
+          credit: vendorRefundAmt,
+          isOpening: false,
+          sourceKind: "refund",
+          sourceRecord: r,
+          createdAtMs: createdMs + 3,
+          typeSortRank: 3,
+        });
+      } else if (isVendorRefundPending(r) && (!linkedInv || !isInvoiceVoidedOrRefunded(linkedInv))) {
+        rawEntries.push({
+          id: `ref-vendor-pending-${r.id}`,
+          date: rDate,
+          type: "Pending Vendor Refund",
+          category: "refund",
+          reference: r.refund_no || "REF",
+          description: desc || "Pending vendor refund receivable",
+          debit: vendorRefundAmt,
+          credit: 0,
+          isOpening: false,
+          sourceKind: "refund",
+          sourceRecord: r,
+          createdAtMs: createdMs + 3,
+          typeSortRank: 3,
+        });
+      }
     }
   }
 

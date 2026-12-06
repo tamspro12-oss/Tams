@@ -5,6 +5,15 @@ import {
   getKarachiYmd,
   getKarachiTodayNoon,
 } from "@/lib/karachiTime";
+import {
+  computeInvoiceRefundAccounting,
+  computeRefundServiceChargeIncome,
+  getRefundClientAmount,
+  getRefundServiceCharge,
+  getRefundVendorAmount,
+  isRefundDeleted,
+  isVendorRefundReceived,
+} from "@/lib/refundUtils";
 
 export { KARACHI_TIMEZONE, getKarachiYmd, getKarachiTodayNoon };
 
@@ -34,10 +43,12 @@ export interface FinancialSummaryResult {
   periodSales: number;
   periodCost: number;
   periodExpenses: number;
+  periodServiceChargeIncome: number;
   periodProfit: number;
   allSales: number;
   allCost: number;
   allExpenses: number;
+  allServiceChargeIncome: number;
   allProfit: number;
   todaysBookings: number;
   overdueCount: number;
@@ -87,8 +98,10 @@ export function computeFinancialMetrics({
     0
   );
 
+  const activeRefunds = (refunds || []).filter((r) => r && !isRefundDeleted(r));
+
   // When accounts come directly from the accounts table without account_balances() RPC,
-  // compute opening + received - paid - expenses + vendor refunds - client refunds (transfers net to 0).
+  // compute opening + received - paid - expenses + received vendor refunds - client refunds (transfers net to 0).
   if (!hasComputedBalances) {
     const activeVouchersNet = (vouchers || [])
       .filter((v) => !v?.is_void && !v?.is_adjustment)
@@ -103,9 +116,9 @@ export function computeFinancialMetrics({
       (sum, e) => sum + (Number(e?.amount) || 0),
       0
     );
-    const refundsNet = (refunds || []).reduce((sum, r) => {
-      const clientOut = Number(r?.client_refund_amount ?? r?.refund_amount ?? r?.amount) || 0;
-      const vendorIn = Number(r?.vendor_refund_amount) || 0;
+    const refundsNet = activeRefunds.reduce((sum, r) => {
+      const clientOut = getRefundClientAmount(r);
+      const vendorIn = isVendorRefundReceived(r) ? getRefundVendorAmount(r) : 0;
       return sum + vendorIn - clientOut;
     }, 0);
     cashAndBank += activeVouchersNet - totalExpensesCash + refundsNet;
@@ -123,7 +136,24 @@ export function computeFinancialMetrics({
   let overdueAmount = 0;
 
   if (hasBookingInvoices) {
-    const activeInvoices = invoices.filter((inv) => !isInvoiceVoidedOrRefunded(inv));
+    const refundsByBookingId = new Map<string, any[]>();
+    activeRefunds.forEach((r) => {
+      if (r?.booking_id) {
+        const key = String(r.booking_id);
+        const list = refundsByBookingId.get(key) || [];
+        list.push(r);
+        refundsByBookingId.set(key, list);
+      }
+    });
+
+    const activeInvoices = invoices.filter((inv) => {
+      if (isInvoiceVoidedOrRefunded(inv)) return false;
+      const acct = computeInvoiceRefundAccounting(
+        inv,
+        refundsByBookingId.get(String(inv.id)) || []
+      );
+      return !acct.isFullCancellation;
+    });
 
     // Client Dues grouped per client key (never negative per client)
     const clientDueMap = new Map<string, number>();
@@ -132,9 +162,12 @@ export function computeFinancialMetrics({
 
     activeInvoices.forEach((inv) => {
       const clientKey = String(inv.party_id || inv.id);
+      const acct = computeInvoiceRefundAccounting(
+        inv,
+        refundsByBookingId.get(String(inv.id)) || []
+      );
       const clientAmt = Number(inv.client_amount ?? inv.selling_price ?? 0) || 0;
-      const paidAmt = Number(inv.paid_amount ?? inv.amount_paid ?? 0) || 0;
-      const invDue = Math.max(0, clientAmt - paidAmt);
+      const invDue = acct.remaining;
       clientDueMap.set(clientKey, (clientDueMap.get(clientKey) || 0) + invDue);
 
       const vendorPayable = Number(inv.vendor_payable ?? inv.purchasing_price ?? 0) || 0;
@@ -180,18 +213,37 @@ export function computeFinancialMetrics({
     });
 
     const activeInvVendorById = new Map<string, string>();
+    const activeInvSet = new Set<string>();
     activeInvoices.forEach((inv) => {
+      if (inv?.id) activeInvSet.add(String(inv.id));
       if (inv?.id && inv?.vendor_id) {
         activeInvVendorById.set(String(inv.id), String(inv.vendor_id));
       }
     });
 
-    const vendorRefundMap = new Map<string, number>();
-    (refunds || []).forEach((r) => {
+    // Adjust active booking sales & vendor costs for partial refunds (non-void bookings)
+    activeRefunds.forEach((r) => {
       const bookingId = r?.booking_id ? String(r.booking_id) : "";
-      const vId = activeInvVendorById.get(bookingId);
+      if (!bookingId || !activeInvSet.has(bookingId)) return;
+      if (String(r?.refund_type || "refund").toLowerCase() === "void") return;
+      const revAmt = getRefundClientAmount(r) + getRefundServiceCharge(r);
+      const vendRevAmt = getRefundVendorAmount(r);
+      const rYmd = getKarachiYmd(r.refund_date || r.created_at || "");
+      allSales -= revAmt;
+      allCost -= vendRevAmt;
+      if (rYmd && rYmd >= periodStartYmd && rYmd <= periodEndYmd) {
+        periodSales -= revAmt;
+        periodCost -= vendRevAmt;
+      }
+    });
+
+    const vendorRefundMap = new Map<string, number>();
+    activeRefunds.forEach((r) => {
+      if (!isVendorRefundReceived(r)) return;
+      const bookingId = r?.booking_id ? String(r.booking_id) : "";
+      const vId = r?.vendor_id ? String(r.vendor_id) : activeInvVendorById.get(bookingId);
       if (vId) {
-        vendorRefundMap.set(vId, (vendorRefundMap.get(vId) || 0) + (Number(r.vendor_refund_amount) || 0));
+        vendorRefundMap.set(vId, (vendorRefundMap.get(vId) || 0) + getRefundVendorAmount(r));
       }
     });
 
@@ -249,8 +301,17 @@ export function computeFinancialMetrics({
     }
   });
 
-  const periodProfit = periodSales - periodCost - periodExpenses;
-  const allProfit = allSales - allCost - allExpenses;
+  const periodServiceChargeIncome = computeRefundServiceChargeIncome(
+    activeRefunds,
+    periodStartYmd,
+    periodEndYmd
+  );
+  const allServiceChargeIncome = computeRefundServiceChargeIncome(activeRefunds);
+
+  const periodProfit =
+    periodSales - periodCost - periodExpenses + periodServiceChargeIncome;
+  const allProfit =
+    allSales - allCost - allExpenses + allServiceChargeIncome;
 
   return {
     cashAndBank,
@@ -259,10 +320,12 @@ export function computeFinancialMetrics({
     periodSales,
     periodCost,
     periodExpenses,
+    periodServiceChargeIncome,
     periodProfit,
     allSales,
     allCost,
     allExpenses,
+    allServiceChargeIncome,
     allProfit,
     todaysBookings,
     overdueCount,

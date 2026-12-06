@@ -16,13 +16,39 @@ import {
 import { BookingInvoiceForm } from "@/components/bookings/BookingInvoiceForm";
 import { PaymentVoucherForm } from "@/components/vouchers/PaymentVoucherForm";
 import { RefundVoidForm } from "@/components/refunds/RefundVoidForm";
+import { ReceiveVendorRefundDialog } from "@/components/refunds/ReceiveVendorRefundDialog";
 import { ExpenseFormModal } from "@/components/expenses/ExpenseFormModal";
 import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
-import { isDateWithinPreset } from "@/lib/dateFilterUtils";
+import { formatDateRangeLabel, isDateWithinPreset } from "@/lib/dateFilterUtils";
 import {
   isInvoiceVoidedOrRefunded,
+  refreshAffectedFinancialQueries,
   scheduleCoalescedFinancialRefresh,
 } from "@/lib/accountingEngine";
+import {
+  downloadRefundRegisterPdf,
+  generateRefundVoucherPdf,
+} from "@/lib/pdf/refundPdf";
+import {
+  getRefundClientAmount,
+  getRefundServiceCharge,
+  computeInvoiceRefundAccounting,
+  getRefundVendorAmount,
+  isRefundDeleted,
+  isVendorRefundPending,
+} from "@/lib/refundUtils";
+import { createRequestId } from "@/lib/atomicSave";
+import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
@@ -83,6 +109,8 @@ import {
   X,
   Pencil,
   Mail,
+  Download,
+  Trash2,
 } from "lucide-react";
 import { EditedBadge } from "@/components/audit/EditedBadge";
 import { DocumentEditHistoryDialog } from "@/components/audit/DocumentEditHistoryDialog";
@@ -165,6 +193,10 @@ export default function SalesExpensesHub() {
   const [refundDateFilter, setRefundDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
   });
+  const [receivingVendorRefund, setReceivingVendorRefund] = useState<any | null>(null);
+  const [deletingRefund, setDeletingRefund] = useState<any | null>(null);
+  const [deleteRefundReason, setDeleteRefundReason] = useState("");
+  const [isDeletingRefund, setIsDeletingRefund] = useState(false);
 
   // Filters state for Expenses (Default This Month)
   const [expenseSearch, setExpenseSearch] = useState("");
@@ -425,8 +457,29 @@ export default function SalesExpensesHub() {
     queryFn: () => fetchAgencyRefunds(userAgencyId!),
   });
 
+  // Lookup maps connecting booking invoices <-> refunds
+  const invoiceById = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const inv of invoices) {
+      if (inv?.id) map[inv.id] = inv;
+    }
+    return map;
+  }, [invoices]);
+
+  const refundsByBookingId = useMemo(() => {
+    const map: Record<string, any[]> = {};
+    for (const r of refunds) {
+      if (!r || isRefundDeleted(r) || !r.booking_id) continue;
+      if (!map[r.booking_id]) map[r.booking_id] = [];
+      map[r.booking_id].push(r);
+    }
+    return map;
+  }, [refunds]);
+
   // Helper resolvers for refund party & reference info
   const getRefundPartyName = (r: any) => {
+    const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+    if (linkedInv?.party?.name) return linkedInv.party.name;
     const client =
       (r.client_id && clientsLookup[r.client_id]) ||
       (r.booking_id && clientsLookup[r.booking_id]);
@@ -437,16 +490,28 @@ export default function SalesExpensesHub() {
     return "Customer";
   };
 
+  const getRefundInvoiceNo = (r: any) => {
+    const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+    if (linkedInv?.invoice_no) return String(linkedInv.invoice_no);
+    if (r.invoice_no) return String(r.invoice_no);
+    if (r.invoice_search) return String(r.invoice_search).trim();
+    const matchInv = r.notes?.match(/Ref Invoice:\s*([^|]+)/);
+    if (matchInv) return matchInv[1].trim();
+    return "";
+  };
+
   const getRefundRefInfo = (r: any) => {
+    const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+    const invNo = getRefundInvoiceNo(r);
+    const tkt = r.ticket_no || linkedInv?.ticket_no || "";
+    const pnr = r.pnr || linkedInv?.pnr || "";
+    const parts = [invNo, tkt || pnr].filter(Boolean);
+    if (parts.length > 0) return parts.join(" · ");
     const client =
       (r.client_id && clientsLookup[r.client_id]) ||
       (r.booking_id && clientsLookup[r.booking_id]);
     if (client?.pnr) return client.pnr;
     if (client?.passport_number) return client.passport_number;
-    if (r.invoice_search) return String(r.invoice_search).trim();
-    const matchInv = r.notes?.match(/Ref Invoice:\s*([^|]+)/);
-    if (matchInv) return matchInv[1].trim();
-    if (r.invoice_no) return r.invoice_no;
     return "—";
   };
 
@@ -456,27 +521,19 @@ export default function SalesExpensesHub() {
   const filteredInvoices = useMemo(() => {
     return invoices
       .map((inv: any) => {
-        const clientAmount = Number(inv.client_amount) || 0;
-        const paidAmount = Number(inv.paid_amount) || 0;
-        const remainingAmount = Math.max(0, clientAmount - paidAmount);
-        const voidedOrRefunded = isInvoiceVoidedOrRefunded(inv);
-        const rawStatus = (inv.payment_status || inv.status || "").trim().toLowerCase();
-        const computedStatus = voidedOrRefunded
-          ? rawStatus === "refunded" || rawStatus === "cancelled"
-            ? rawStatus
-            : "void"
-          : remainingAmount === 0
-            ? "paid"
-            : paidAmount > 0
-              ? "partial"
-              : "pending";
+        const linkedRefunds = refundsByBookingId[inv.id] || [];
+        const acct = computeInvoiceRefundAccounting(inv, linkedRefunds);
 
         return {
           ...inv,
-          client_amount: clientAmount,
-          paid_amount: paidAmount,
-          remaining_amount: voidedOrRefunded ? 0 : remainingAmount,
-          payment_status: computedStatus,
+          _rawInvoice: inv,
+          original_client_amount: acct.originalTotal,
+          client_amount: acct.adjustedTotal,
+          paid_amount: acct.netPaid,
+          remaining_amount: acct.remaining,
+          service_charge_retained: acct.serviceCharge,
+          refunded_amount: acct.refundedAmount,
+          payment_status: acct.status,
         };
       })
       .filter((inv: any) => {
@@ -516,25 +573,24 @@ export default function SalesExpensesHub() {
 
         return true;
       });
-  }, [invoices, invoiceSearch, invoiceDateFilter]);
+  }, [invoices, refundsByBookingId, invoiceSearch, invoiceDateFilter]);
 
-  // Dynamic summary cards for Booking Invoices (exclude voided/refunded bookings)
+  // Dynamic summary cards for Booking Invoices (uses adjustedTotal for refunded/voided bookings)
   const filteredTotalInvoiced = useMemo(
     () =>
-      filteredInvoices
-        .filter((inv: any) => !isInvoiceVoidedOrRefunded(inv))
-        .reduce((sum: number, inv: any) => sum + (inv.client_amount || 0), 0),
+      filteredInvoices.reduce((sum: number, inv: any) => sum + (inv.client_amount || 0), 0),
     [filteredInvoices]
   );
   const filteredNetProfit = useMemo(
     () =>
-      filteredInvoices
-        .filter((inv: any) => !isInvoiceVoidedOrRefunded(inv))
-        .reduce(
-          (sum: number, inv: any) =>
-            sum + ((Number(inv.client_amount) || 0) - (Number(inv.vendor_payable) || 0)),
-          0
-        ),
+      filteredInvoices.reduce((sum: number, inv: any) => {
+        if (isInvoiceVoidedOrRefunded(inv)) {
+          return sum + (Number(inv.service_charge_retained) || 0);
+        }
+        const origTotal = Number(inv.original_client_amount ?? inv.client_amount) || 0;
+        const vendorPayable = Number(inv.vendor_payable) || 0;
+        return sum + (origTotal - vendorPayable);
+      }, 0),
     [filteredInvoices]
   );
 
@@ -599,6 +655,7 @@ export default function SalesExpensesHub() {
   // -------------------------------------------------------------
   const filteredRefunds = useMemo(() => {
     return refunds.filter((r: any) => {
+      if (!r || isRefundDeleted(r)) return false;
       // 1. Date filter (defaults to This Month)
       if (
         !isDateWithinPreset(
@@ -618,12 +675,15 @@ export default function SalesExpensesHub() {
         const refInfo = getRefundRefInfo(r);
         const matches = matchesSmartSearch(
           {
-            docNumbers: [refundNo],
+            docNumbers: [refundNo, getRefundInvoiceNo(r)],
             textFields: [
               party,
               refInfo,
+              r.ticket_no,
+              r.pnr,
               r.reason,
               r.payment_mode,
+              r.bank_name,
               r.notes,
               r.refund_amount,
             ],
@@ -635,14 +695,31 @@ export default function SalesExpensesHub() {
 
       return true;
     });
-  }, [refunds, refundSearch, refundDateFilter, clientsLookup]);
+  }, [refunds, refundSearch, refundDateFilter, clientsLookup, invoiceById]);
 
   const filteredTotalRefunds = useMemo(
     () =>
       filteredRefunds.reduce(
-        (sum: number, r: any) => sum + (Number(r.client_refund_amount ?? r.refund_amount) || 0),
+        (sum: number, r: any) => sum + getRefundClientAmount(r),
         0
       ),
+    [filteredRefunds]
+  );
+
+  const filteredServiceChargeIncome = useMemo(
+    () =>
+      filteredRefunds.reduce(
+        (sum: number, r: any) => sum + getRefundServiceCharge(r),
+        0
+      ),
+    [filteredRefunds]
+  );
+
+  const filteredPendingVendorRefunds = useMemo(
+    () =>
+      filteredRefunds
+        .filter((r: any) => isVendorRefundPending(r))
+        .reduce((sum: number, r: any) => sum + getRefundVendorAmount(r), 0),
     [filteredRefunds]
   );
 
@@ -822,7 +899,7 @@ export default function SalesExpensesHub() {
             onClick={async (e) => {
               e.stopPropagation();
               const branding = await getBrandingAsync();
-              generateBookingConfirmationPdf(buildBookingPdfDataFromInvoice(inv, branding));
+              generateBookingConfirmationPdf(buildBookingPdfDataFromInvoice(inv._rawInvoice || inv, branding));
             }}
             title="Download Confirmation"
             className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-teal-600 cursor-pointer"
@@ -834,7 +911,7 @@ export default function SalesExpensesHub() {
             onClick={async (e) => {
               e.stopPropagation();
               const branding = await getBrandingAsync();
-              generateBookingInvoicePdf(buildBookingPdfDataFromInvoice(inv, branding));
+              generateBookingInvoicePdf(buildBookingPdfDataFromInvoice(inv._rawInvoice || inv, branding));
             }}
             title="Download Invoice"
             className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-blue-600 cursor-pointer"
@@ -845,7 +922,7 @@ export default function SalesExpensesHub() {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              openBookingInvoiceEmailDialog(inv);
+              openBookingInvoiceEmailDialog(inv._rawInvoice || inv);
             }}
             title="Send by email"
             aria-label={`Send invoice ${inv.invoice_no} by email`}
@@ -858,7 +935,7 @@ export default function SalesExpensesHub() {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setEditingInvoice(inv);
+                setEditingInvoice(inv._rawInvoice || inv);
               }}
               title="Edit Booking Invoice"
               aria-label={`Edit invoice ${inv.invoice_no}`}
@@ -873,9 +950,32 @@ export default function SalesExpensesHub() {
     {
       key: "payment_status",
       header: "Status",
-      width: 80,
+      width: 115,
       align: "center",
-      render: (inv) => <StatusChip status={inv.payment_status} size="sm" />,
+      render: (inv) => {
+        const linked = refundsByBookingId[inv.id] || [];
+        return (
+          <div className="flex flex-col items-center gap-0.5">
+            <StatusChip status={inv.payment_status} size="sm" />
+            {linked.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rNo = linked[0].refund_no || linked[0].reference_no || "";
+                  setRefundDateFilter({ preset: "all" });
+                  setRefundSearch(rNo || inv.invoice_no || "");
+                  handleTabChange("refunds-voids");
+                }}
+                className="text-[10px] font-mono text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                title="View linked refund record"
+              >
+                {linked[0].refund_no || "View Refund"}
+              </button>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "remaining_amount",
@@ -932,18 +1032,30 @@ export default function SalesExpensesHub() {
       isNumeric: true,
       align: "right",
       totalType: "sum",
-      render: (inv) => (
-        <CopyValue
-          value={inv.client_amount || 0}
-          isAmount={true}
-          displayValue={
-            <span className="font-mono font-bold text-xs">
-              {(inv.client_amount || 0).toLocaleString()}
-            </span>
-          }
-          label="total amount"
-        />
-      ),
+      render: (inv) => {
+        const orig = Number(inv.original_client_amount) || 0;
+        const adj = Number(inv.client_amount) || 0;
+        const hasReduction = orig > adj;
+        return (
+          <div className="flex flex-col items-end">
+            <CopyValue
+              value={adj}
+              isAmount={true}
+              displayValue={
+                <span className="font-mono font-bold text-xs">
+                  {adj.toLocaleString()}
+                </span>
+              }
+              label="total amount"
+            />
+            {hasReduction && (
+              <span className="text-[10px] font-mono text-muted-foreground line-through">
+                {orig.toLocaleString()}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -1318,18 +1430,127 @@ export default function SalesExpensesHub() {
     },
   ];
 
+  const handleOpenRefundVoucherPdf = async (r: any) => {
+    const preTab = window.open("", "_blank");
+    try {
+      const branding = await getBrandingAsync();
+      const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+      const rNo = r.refund_no || r.reference_no || `REF-${r.id.slice(0, 6).toUpperCase()}`;
+      generateRefundVoucherPdf(
+        {
+          refundNo: rNo,
+          refundDate: r.refund_date || "",
+          actionType: String(r.refund_type || "refund").toLowerCase() === "void" ? "void" : "refund",
+          partyName: getRefundPartyName(r),
+          invoiceNo: getRefundInvoiceNo(r) || undefined,
+          ticketNo: r.ticket_no || linkedInv?.ticket_no || undefined,
+          pnr: r.pnr || linkedInv?.pnr || undefined,
+          reason: r.reason || "Refund",
+          notes: r.notes || undefined,
+          clientRefundAmount: getRefundClientAmount(r),
+          serviceCharge: getRefundServiceCharge(r),
+          vendorRefundAmount: getRefundVendorAmount(r),
+          vendorRefundStatus: isVendorRefundPending(r)
+            ? "Pending"
+            : getRefundVendorAmount(r) > 0
+              ? "Received"
+              : "None",
+          paymentMode: r.payment_mode || "cash",
+          bankOrAccountName:
+            r.bank_name || (String(r.payment_mode || "").toLowerCase() === "bank" ? "Bank Account" : "Cash in Hand"),
+          isEdited: r.is_edited,
+          lastEditedAt: r.last_edited_at,
+          branding,
+        },
+        preTab
+      );
+    } catch {
+      if (preTab && !preTab.closed) preTab.close();
+      toast.error("Could not generate refund voucher PDF.");
+    }
+  };
+
+  const handleDownloadRefundRegisterPdf = async () => {
+    try {
+      const branding = await getBrandingAsync();
+      const rows = filteredRefunds.map((r: any) => {
+        const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+        const rNo = r.refund_no || r.reference_no || `REF-${r.id.slice(0, 6).toUpperCase()}`;
+        const tktPnr = [r.ticket_no || linkedInv?.ticket_no, r.pnr || linkedInv?.pnr]
+          .filter(Boolean)
+          .join(" / ");
+        return {
+          refundNo: rNo,
+          refundDate: r.refund_date || "",
+          actionType: r.refund_type || "refund",
+          invoiceNo: getRefundInvoiceNo(r) || "—",
+          ticketOrPnr: tktPnr || "—",
+          partyName: getRefundPartyName(r),
+          reason: r.reason || "Refund",
+          paymentMode: r.payment_mode || "cash",
+          bankOrAccount: r.bank_name || "Cash in Hand",
+          clientRefundAmount: getRefundClientAmount(r),
+          serviceCharge: getRefundServiceCharge(r),
+          vendorRefundAmount: getRefundVendorAmount(r),
+          vendorRefundStatus: isVendorRefundPending(r)
+            ? "Pending"
+            : getRefundVendorAmount(r) > 0
+              ? "Received"
+              : "—",
+        };
+      });
+      downloadRefundRegisterPdf({
+        rows,
+        dateLabel: formatDateRangeLabel(refundDateFilter),
+        searchQuery: refundSearch,
+        branding,
+      });
+      toast.success("Refunds & Voids PDF downloaded");
+    } catch {
+      toast.error("Failed to generate Refunds & Voids register PDF.");
+    }
+  };
+
+  const handleConfirmDeleteRefund = async () => {
+    if (!deletingRefund || isDeletingRefund) return;
+    setIsDeletingRefund(true);
+    try {
+      const { data, error } = await (supabase as any).rpc("delete_refund_atomic", {
+        p_refund_id: deletingRefund.id,
+        p_reason: deleteRefundReason.trim() || "Deleted refund record",
+        p_request_id: createRequestId(),
+      });
+      if (error) throw error;
+      if (data && data.success === false) {
+        throw new Error(data.error || "Failed to delete refund record");
+      }
+      toast.success(
+        `${deletingRefund.refund_no || "Refund"} deleted & ledger entries reversed`
+      );
+      setDeletingRefund(null);
+      setDeleteRefundReason("");
+      refreshAffectedFinancialQueries(queryClient, "refund", userAgencyId);
+      refetchRefunds();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete refund record");
+    } finally {
+      setIsDeletingRefund(false);
+    }
+  };
+
   // 3. Refunds / Voids:
   const refundColumns: GridColumn[] = [
     {
       key: "refund_date",
       header: "Date",
       width: 95,
+      minWidth: 95,
       render: (r) => <span className="text-xs font-mono">{r.refund_date}</span>,
     },
     {
       key: "refund_no",
       header: "Refund #",
-      width: 155,
+      width: 145,
       render: (r) => {
         const rNo = r.refund_no || r.reference_no || `REF-${r.id.slice(0, 6).toUpperCase()}`;
         return (
@@ -1358,20 +1579,51 @@ export default function SalesExpensesHub() {
     {
       key: "ref_info",
       header: "Invoice / Ticket / PNR",
-      minWidth: 140,
+      minWidth: 165,
       render: (r) => {
-        const info = getRefundRefInfo(r);
-        return info !== "—" ? (
-          <CopyValue value={info} label="reference" className="text-xs font-mono" />
-        ) : (
-          <span className="text-xs font-mono text-muted-foreground">—</span>
+        const invNo = getRefundInvoiceNo(r);
+        const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+        const tktPnr = [r.ticket_no || linkedInv?.ticket_no, r.pnr || linkedInv?.pnr]
+          .filter(Boolean)
+          .join(" / ");
+        if (!invNo && !tktPnr) {
+          const fallback = getRefundRefInfo(r);
+          return fallback !== "—" ? (
+            <CopyValue value={fallback} label="reference" className="text-xs font-mono" />
+          ) : (
+            <span className="text-xs font-mono text-muted-foreground">—</span>
+          );
+        }
+        return (
+          <div className="space-y-0.5">
+            {invNo && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInvoiceDateFilter({ preset: "all" });
+                  setInvoiceSearch(invNo);
+                  handleTabChange("booking-invoice");
+                }}
+                className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer block"
+                title="Open linked booking invoice"
+              >
+                {invNo}
+              </button>
+            )}
+            {tktPnr && (
+              <span className="text-[10px] font-mono text-muted-foreground block">
+                {tktPnr}
+              </span>
+            )}
+          </div>
         );
       },
     },
     {
       key: "party_name",
       header: "Party Name",
-      minWidth: 150,
+      minWidth: 140,
       render: (r) => (
         <CopyValue
           value={getRefundPartyName(r)}
@@ -1381,9 +1633,65 @@ export default function SalesExpensesHub() {
       ),
     },
     {
+      key: "actions",
+      header: "Actions",
+      width: 110,
+      minWidth: 110,
+      align: "center",
+      sortable: false,
+      filterable: false,
+      sticky: "both",
+      stickyLeft: 95,
+      render: (r) => (
+        <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenRefundVoucherPdf(r);
+            }}
+            title="Print Refund Voucher PDF"
+            aria-label={`Voucher PDF ${r.refund_no || r.id}`}
+            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-blue-600 hover:text-blue-700 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+          </button>
+          {canEditRefund && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingRefund(r);
+                }}
+                title="Edit Refund / Void"
+                aria-label={`Edit refund ${r.refund_no || r.id}`}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-600 hover:text-amber-700 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteRefundReason("");
+                  setDeletingRefund(r);
+                }}
+                title="Delete Refund & Reverse Ledger"
+                aria-label={`Delete refund ${r.refund_no || r.id}`}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-red-600 hover:text-red-700 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
+    {
       key: "reason",
       header: "Reason",
-      minWidth: 160,
+      minWidth: 150,
       render: (r) => (
         <div>
           <span className="font-semibold text-xs block">{r.reason || "Refund"}</span>
@@ -1396,57 +1704,94 @@ export default function SalesExpensesHub() {
       ),
     },
     {
-      key: "edit",
-      header: "Edit",
-      width: 56,
-      align: "center",
-      sortable: false,
-      filterable: false,
-      render: (r) =>
-        canEditRefund ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditingRefund(r);
-            }}
-            title="Edit Refund / Void"
-            aria-label={`Edit refund ${r.refund_no || r.id}`}
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-600 hover:text-amber-700 cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <span className="text-[10px] text-muted-foreground">—</span>
-        ),
-    },
-    {
       key: "payment_mode",
-      header: "Mode",
-      width: 85,
+      header: "Mode / Bank",
+      width: 115,
       render: (r) => (
-        <span className="text-xs uppercase font-medium">{r.payment_mode || "CASH"}</span>
+        <div className="text-xs">
+          <span className="uppercase font-medium block">{r.payment_mode || "CASH"}</span>
+          {r.bank_name && (
+            <span className="text-[10px] text-muted-foreground truncate block max-w-[105px]">
+              {r.bank_name}
+            </span>
+          )}
+        </div>
       ),
     },
     {
       key: "refund_amount",
-      header: "Amount (PKR)",
-      width: 130,
+      header: "Refunded (PKR)",
+      width: 120,
       isNumeric: true,
       align: "right",
       totalType: "sum",
-      render: (r) => (
-        <CopyValue
-          value={r.refund_amount || 0}
-          isAmount={true}
-          displayValue={
-            <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
-              {(r.refund_amount || 0).toLocaleString()}
+      render: (r) => {
+        const amt = getRefundClientAmount(r);
+        return (
+          <CopyValue
+            value={amt}
+            isAmount={true}
+            displayValue={
+              <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
+                {amt.toLocaleString()}
+              </span>
+            }
+            label="amount"
+          />
+        );
+      },
+    },
+    {
+      key: "deductions",
+      header: "Service Chg",
+      width: 100,
+      isNumeric: true,
+      align: "right",
+      totalType: "sum",
+      render: (r) => {
+        const sc = getRefundServiceCharge(r);
+        return (
+          <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+            {sc > 0 ? sc.toLocaleString() : "—"}
+          </span>
+        );
+      },
+    },
+    {
+      key: "vendor_refund_amount",
+      header: "Vendor Refund",
+      width: 140,
+      align: "center",
+      render: (r) => {
+        const vAmt = getRefundVendorAmount(r);
+        if (vAmt <= 0) return <span className="text-xs text-muted-foreground">—</span>;
+        const pending = isVendorRefundPending(r);
+        return (
+          <div className="flex flex-col items-center gap-1">
+            <span className="font-mono text-xs font-semibold">
+              PKR {vAmt.toLocaleString()}
             </span>
-          }
-          label="amount"
-        />
-      ),
+            {pending ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReceivingVendorRefund(r);
+                }}
+                className="h-6 px-2 text-[10px] border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 cursor-pointer"
+              >
+                Receive Refund
+              </Button>
+            ) : (
+              <Badge variant="outline" className="text-[9px] border-teal-300 text-teal-700 dark:text-teal-300">
+                Received
+              </Badge>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -1825,10 +2170,22 @@ export default function SalesExpensesHub() {
           <TotalsBar
             metrics={[
               {
-                label: "Total Refunds Processed",
+                label: "Total Refunded",
                 value: filteredTotalRefunds,
                 prefix: "PKR",
                 highlight: "neutral",
+              },
+              {
+                label: "Service Charge Income",
+                value: filteredServiceChargeIncome,
+                prefix: "PKR",
+                highlight: "teal",
+              },
+              {
+                label: "Pending Vendor Refunds",
+                value: filteredPendingVendorRefunds,
+                prefix: "PKR",
+                highlight: filteredPendingVendorRefunds > 0 ? "amber" : "neutral",
               },
               {
                 label: "Total Records",
@@ -1838,7 +2195,7 @@ export default function SalesExpensesHub() {
             ]}
           />
 
-          {/* Search bar + Date filter toolbar */}
+          {/* Search bar + Date filter + Download PDF toolbar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-card border rounded-lg p-2.5 shadow-xs">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -1875,6 +2232,18 @@ export default function SalesExpensesHub() {
               defaultValue={{ preset: "this_month" }}
               className="h-9 shrink-0"
             />
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadRefundRegisterPdf}
+              disabled={filteredRefunds.length === 0}
+              className="h-9 text-xs gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download PDF
+            </Button>
           </div>
 
           <ExcelGrid
@@ -2051,6 +2420,64 @@ export default function SalesExpensesHub() {
         voucher={inspectedVoucher}
         onClose={() => setInspectedVoucher(null)}
       />
+
+      {/* Receive Pending Vendor Refund */}
+      <ReceiveVendorRefundDialog
+        open={Boolean(receivingVendorRefund)}
+        refund={receivingVendorRefund}
+        onOpenChange={(open) => {
+          if (!open) setReceivingVendorRefund(null);
+        }}
+        onSuccess={refetchRefunds}
+      />
+
+      {/* Delete Refund Confirmation (Reverses all ledger & transaction entries) */}
+      <AlertDialog
+        open={Boolean(deletingRefund)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletingRefund(null);
+            setDeleteRefundReason("");
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Refund & Reverse Ledger Entries?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will soft-delete{" "}
+              <strong className="font-mono">
+                {deletingRefund?.refund_no || deletingRefund?.id}
+              </strong>
+              , reverse all posted journal/bank/party entries, and restore the linked booking status.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="py-1">
+            <Input
+              id="delete-refund-reason"
+              name="deleteRefundReason"
+              aria-label="Reason for deleting refund"
+              value={deleteRefundReason}
+              onChange={(e) => setDeleteRefundReason(e.target.value)}
+              placeholder="Reason for deletion (optional)"
+              className="h-8 text-xs"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeletingRefund}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirmDeleteRefund();
+              }}
+              disabled={isDeletingRefund}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              {isDeletingRefund ? "Reversing..." : "Delete & Reverse"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Agency Gmail Document Sender */}
       <SendDocumentEmailDialog

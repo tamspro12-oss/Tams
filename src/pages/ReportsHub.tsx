@@ -44,6 +44,13 @@ import { matchesSmartSearch } from "@/lib/searchUtils";
 import { format, startOfMonth, endOfMonth } from "date-fns";
 import { isDateWithinPreset, type DateRangePreset } from "@/lib/dateFilterUtils";
 import {
+  computeRefundServiceChargeIncome,
+  getRefundClientAmount,
+  getRefundServiceCharge,
+  getRefundVendorAmount,
+  isRefundDeleted,
+} from "@/lib/refundUtils";
+import {
   buildAccountStatementRows,
   filterAccountStatementRows,
   resolveStatementDateRange,
@@ -583,23 +590,35 @@ export default function ReportsHub() {
   );
 
   // Aggregate Metrics for Top Totals Bar & Financial Statement (voided/refunded bookings excluded)
+  const partialRefundAdjustments = useMemo(() => {
+    const activeIds = new Set(activeFilteredInvoices.map((i: any) => i.id));
+    let salesReduction = 0;
+    let costReduction = 0;
+    for (const r of filteredRefunds) {
+      if (!r || isRefundDeleted(r)) continue;
+      if (!r.booking_id || !activeIds.has(r.booking_id)) continue;
+      if (String((r as any).refund_type || "refund").toLowerCase() === "void") continue;
+      salesReduction += getRefundClientAmount(r) + getRefundServiceCharge(r);
+      costReduction += getRefundVendorAmount(r);
+    }
+    return { salesReduction, costReduction };
+  }, [activeFilteredInvoices, filteredRefunds]);
+
   const totalInvoiced = useMemo(
-    () => activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.client_amount) || 0), 0),
-    [activeFilteredInvoices]
+    () =>
+      activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.client_amount) || 0), 0) -
+      partialRefundAdjustments.salesReduction,
+    [activeFilteredInvoices, partialRefundAdjustments.salesReduction]
   );
   const totalCost = useMemo(
-    () => activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.vendor_payable) || 0), 0),
-    [activeFilteredInvoices]
+    () =>
+      activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.vendor_payable) || 0), 0) -
+      partialRefundAdjustments.costReduction,
+    [activeFilteredInvoices, partialRefundAdjustments.costReduction]
   );
   const totalProfit = useMemo(
-    () =>
-      activeFilteredInvoices.reduce(
-        (sum: number, i: any) =>
-          sum +
-          ((Number(i.client_amount) || 0) - (Number(i.vendor_payable) || 0)),
-        0
-      ),
-    [activeFilteredInvoices]
+    () => totalInvoiced - totalCost,
+    [totalInvoiced, totalCost]
   );
   const totalExpensesAmt = useMemo(
     () => filteredExpenses.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0),
@@ -607,18 +626,19 @@ export default function ReportsHub() {
   );
   const totalRefundsAmt = useMemo(
     () =>
-      filteredRefunds.reduce(
-        (sum: number, r: any) =>
-          sum + (Number(r.client_refund_amount ?? r.refund_amount ?? r.amount) || 0),
-        0
-      ),
+      filteredRefunds
+        .filter((r: any) => !isRefundDeleted(r))
+        .reduce((sum: number, r: any) => sum + getRefundClientAmount(r), 0),
     [filteredRefunds]
   );
-  // Canonical Net Profit = Active Selling Price - Active Vendor Cost - Operating Expenses
-  // Voided/refunded bookings are already excluded from activeFilteredInvoices (no double subtraction).
+  const totalServiceChargeIncome = useMemo(
+    () => computeRefundServiceChargeIncome(filteredRefunds),
+    [filteredRefunds]
+  );
+  // Canonical Net Profit = Active Selling Price - Active Vendor Cost - Operating Expenses + Refund Service Charge Income
   const netCleanProfit = useMemo(
-    () => totalProfit - totalExpensesAmt,
-    [totalProfit, totalExpensesAmt]
+    () => totalProfit - totalExpensesAmt + totalServiceChargeIncome,
+    [totalProfit, totalExpensesAmt, totalServiceChargeIncome]
   );
 
   const canonicalPosition = useMemo(() => {
@@ -1743,6 +1763,32 @@ export default function ReportsHub() {
                     <span>Less: Total Operating Expenses</span>
                     <span className="font-mono">- PKR {totalExpensesAmt.toLocaleString()}</span>
                   </div>
+
+                  {totalServiceChargeIncome > 0 && (
+                    <div
+                      onClick={() =>
+                        openDrilldown({
+                          title: "Service Charge Income (Refunds / Voids)",
+                          totalAmount: totalServiceChargeIncome,
+                          items: filteredRefunds
+                            .filter((r: any) => !isRefundDeleted(r) && getRefundServiceCharge(r) > 0)
+                            .map((r: any) => ({
+                              id: `sc_${r.id}`,
+                              date: r.refund_date || "—",
+                              reference: r.refund_no || `RF-${r.id.slice(0, 4)}`,
+                              title: r.reason || "Retained Service Charge",
+                              type: "Service Charge",
+                              amount: getRefundServiceCharge(r),
+                              badgeVariant: "emerald" as const,
+                            })),
+                        })
+                      }
+                      className="flex justify-between py-1.5 px-2 rounded-lg hover:bg-muted/50 cursor-pointer transition-colors text-emerald-700 dark:text-emerald-400"
+                    >
+                      <span>Add: Service Charge Income (Refunds / Voids)</span>
+                      <span className="font-mono">+ PKR {totalServiceChargeIncome.toLocaleString()}</span>
+                    </div>
+                  )}
 
                   {totalRefundsAmt > 0 && (
                     <div

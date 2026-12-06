@@ -9,6 +9,7 @@ export type StatusType =
   | "pending"
   | "void"
   | "refund"
+  | "partially_refunded"
   | "active"
   | "inactive"
   | string;
@@ -27,7 +28,10 @@ export const StatusChip: React.FC<StatusChipProps> = ({
   className,
 }) => {
   const norm = (status || "").toLowerCase().trim();
-  const displayLabel = label || status || "Pending";
+  const displayLabel =
+    label ||
+    (norm === "partially_refunded" ? "Partially Refunded" : status) ||
+    "Pending";
 
   let colorClasses = "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700";
 
@@ -39,7 +43,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({
     colorClasses = "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800";
   } else if (norm === "void" || norm === "voided" || norm === "inactive") {
     colorClasses = "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800/60 dark:text-slate-400 dark:border-slate-700";
-  } else if (norm === "refund" || norm === "refunded") {
+  } else if (norm === "refund" || norm === "refunded" || norm === "partially_refunded") {
     colorClasses = "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800";
   }
 
@@ -63,7 +67,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({
             ? "bg-red-500"
             : norm === "partial" || norm === "pending"
             ? "bg-amber-500"
-            : norm === "refund"
+            : norm === "refund" || norm === "refunded" || norm === "partially_refunded"
             ? "bg-purple-500"
             : "bg-slate-400"
         )}

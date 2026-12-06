@@ -43,6 +43,8 @@ export interface GridColumn<T = any> {
   exportValue?: (row: T) => any;
   totalType?: "sum" | "count" | "avg" | "none";
   defaultVisible?: boolean;
+  sticky?: "left" | "right" | "both";
+  stickyLeft?: number | string;
 }
 
 export interface ExcelGridProps<T = any> {
@@ -732,7 +734,10 @@ export function ExcelGrid<T = any>({
                   </th>
                 )}
                 {activeColumns.map((col, colIdx) => {
-                  const isSticky = stickyFirstColumn && colIdx === 0;
+                  const isFirstSticky = stickyFirstColumn && colIdx === 0;
+                  const isStickyLeft = isFirstSticky || col.sticky === "left" || col.sticky === "both";
+                  const isStickyRight = col.sticky === "right" || col.sticky === "both";
+                  const isSticky = isStickyLeft || isStickyRight;
                   const isSorted = sortKey === col.key;
                   const hasFilter = Boolean(columnFilters[col.key]) || Boolean(checkboxFilters[col.key]?.length);
 
@@ -751,6 +756,8 @@ export function ExcelGrid<T = any>({
                       style={{
                         width: col.width,
                         minWidth: col.minWidth || 100,
+                        ...(isStickyLeft ? { left: col.stickyLeft ?? 0 } : {}),
+                        ...(isStickyRight ? { right: 0 } : {}),
                       }}
                       className={cn(
                         "px-3 py-3 font-semibold border-b border-slate-700/80 transition-colors whitespace-nowrap",
@@ -759,7 +766,16 @@ export function ExcelGrid<T = any>({
                           : col.align === "center"
                           ? "text-center"
                           : "text-left",
-                        isSticky ? "sticky left-0 z-30 bg-[#0B192C] shadow-[1px_0_0_0_#1e293b]" : ""
+                        isSticky
+                          ? cn(
+                              "sticky z-30 bg-[#0B192C]",
+                              isStickyLeft && isStickyRight
+                                ? "shadow-[1px_0_0_0_#1e293b,-1px_0_0_0_#1e293b]"
+                                : isStickyRight
+                                  ? "shadow-[-1px_0_0_0_#1e293b]"
+                                  : "shadow-[1px_0_0_0_#1e293b]"
+                            )
+                          : ""
                       )}
                     >
                       <div
@@ -952,11 +968,18 @@ export function ExcelGrid<T = any>({
                             </td>
                           )}
                           {activeColumns.map((col, colIdx) => {
-                            const isSticky = stickyFirstColumn && colIdx === 0;
+                            const isFirstSticky = stickyFirstColumn && colIdx === 0;
+                            const isStickyLeft = isFirstSticky || col.sticky === "left" || col.sticky === "both";
+                            const isStickyRight = col.sticky === "right" || col.sticky === "both";
+                            const isSticky = isStickyLeft || isStickyRight;
 
                             return (
                               <td
                                 key={col.key}
+                                style={{
+                                  ...(isStickyLeft ? { left: col.stickyLeft ?? 0 } : {}),
+                                  ...(isStickyRight ? { right: 0 } : {}),
+                                }}
                                 className={cn(
                                   "px-3 py-2 text-slate-800 dark:text-slate-200 whitespace-nowrap transition-colors select-text",
                                   col.align === "right" || col.isNumeric
@@ -965,7 +988,15 @@ export function ExcelGrid<T = any>({
                                     ? "text-center"
                                     : "text-left",
                                   isSticky
-                                    ? "sticky left-0 z-10 bg-inherit font-semibold shadow-[1px_0_0_0_#e2e8f0] dark:shadow-[1px_0_0_0_#1e293b]"
+                                    ? cn(
+                                        "sticky z-20 bg-white dark:bg-slate-900",
+                                        isFirstSticky ? "font-semibold" : "",
+                                        isStickyLeft && isStickyRight
+                                          ? "shadow-[1px_0_0_0_#e2e8f0,-1px_0_0_0_#e2e8f0] dark:shadow-[1px_0_0_0_#1e293b,-1px_0_0_0_#1e293b]"
+                                          : isStickyRight
+                                            ? "shadow-[-1px_0_0_0_#e2e8f0] dark:shadow-[-1px_0_0_0_#1e293b]"
+                                            : "shadow-[1px_0_0_0_#e2e8f0] dark:shadow-[1px_0_0_0_#1e293b]"
+                                      )
                                     : ""
                                 )}
                               >
@@ -1002,18 +1033,25 @@ export function ExcelGrid<T = any>({
                       <td className="w-8 min-w-[32px] px-1 py-2.5 bg-slate-100 dark:bg-slate-800" />
                     )}
                     {activeColumns.map((col, colIdx) => {
-                      const isSticky = stickyFirstColumn && colIdx === 0;
+                      const isFirstSticky = stickyFirstColumn && colIdx === 0;
+                      const isStickyLeft = isFirstSticky || col.sticky === "left" || col.sticky === "both";
+                      const isStickyRight = col.sticky === "right" || col.sticky === "both";
+                      const isSticky = isStickyLeft || isStickyRight;
                       const total = columnTotals[col.key];
 
                       return (
                         <td
                           key={col.key}
+                          style={{
+                            ...(isStickyLeft ? { left: col.stickyLeft ?? 0 } : {}),
+                            ...(isStickyRight ? { right: 0 } : {}),
+                          }}
                           className={cn(
                             "px-3 py-2.5 text-slate-900 dark:text-slate-100 whitespace-nowrap",
                             col.align === "right" || col.isNumeric
                               ? "text-right tabular-nums font-mono"
                               : "text-left",
-                            isSticky ? "sticky left-0 z-30 bg-slate-100 dark:bg-slate-800" : ""
+                            isSticky ? "sticky z-30 bg-slate-100 dark:bg-slate-800" : ""
                           )}
                         >
                           {total ? (

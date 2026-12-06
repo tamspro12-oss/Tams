@@ -609,7 +609,8 @@ export function evaluateRefundEdit(
     notes: string;
   },
   actionType: "refund" | "void",
-  editReason: string
+  editReason: string,
+  maxTotalReversed?: number | null
 ): {
   ok: boolean;
   error?: string;
@@ -685,12 +686,30 @@ export function evaluateRefundEdit(
     };
   }
 
+  if (
+    maxTotalReversed !== undefined &&
+    maxTotalReversed !== null &&
+    actionType === "refund" &&
+    draft.clientRefundAmount + draft.deductionsAmount > maxTotalReversed &&
+    draft.clientRefundAmount + draft.deductionsAmount >
+      initial.clientRefundAmount + initial.deductionsAmount
+  ) {
+    return {
+      ok: false,
+      error: `Refund + Service Charge (PKR ${(draft.clientRefundAmount + draft.deductionsAmount).toLocaleString()}) cannot exceed remaining amount paid (PKR ${maxTotalReversed.toLocaleString()}).`,
+      noChanges: false,
+      affectsLedger: false,
+      changedFields,
+    };
+  }
+
   return {
     ok: true,
     noChanges: false,
     affectsLedger:
       draft.clientRefundAmount !== initial.clientRefundAmount ||
-      draft.vendorRefundAmount !== initial.vendorRefundAmount,
+      draft.vendorRefundAmount !== initial.vendorRefundAmount ||
+      draft.deductionsAmount !== initial.deductionsAmount,
     changedFields,
   };
 }

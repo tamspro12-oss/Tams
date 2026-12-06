@@ -7,22 +7,35 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { AgencyBankSelect } from "@/components/banks/AgencyBankSelect";
 import { LockedDateField, getTodayDateString } from "@/components/ui/LockedDateField";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
 import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
 import { useAccounts } from "@/hooks/useUnifiedTransactions";
 import { getAuthenticatedAgencyId } from "@/lib/agencyContext";
+import { fetchAgencyBookingInvoices, fetchAgencyRefunds } from "@/lib/agencyQueries";
 import {
   resolveAccountIdForPayment,
   refreshAffectedFinancialQueries,
 } from "@/lib/accountingEngine";
+import {
+  buildRefundJournalPreview,
+  computeBookingRefundSummary,
+  validateRefundAgainstBooking,
+} from "@/lib/refundUtils";
 import { supabase } from "@/integrations/supabase/client";
-import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CopyValue } from "@/components/ui/CopyValue";
-import { cleanPastedSearch } from "@/lib/searchUtils";
 import { DocumentNumberControl } from "@/components/ui/DocumentNumberControl";
 import {
   createRequestId,
@@ -32,12 +45,13 @@ import {
 import { runUiAtomicSave } from "@/lib/atomicSaveUi";
 import {
   RotateCcw,
-  Search,
   CheckCircle2,
-  Plus,
   CalendarDays,
   Lock,
   AlertTriangle,
+  ChevronsUpDown,
+  Check,
+  Scale,
 } from "lucide-react";
 import {
   hydrateRefundForEdit,
@@ -58,11 +72,15 @@ interface MatchedBooking {
   invoiceNo?: string;
   clientName: string;
   partyId?: string;
+  vendorId?: string;
+  vendorName?: string;
   pnr?: string;
   ticketNo?: string;
   totalAmount: number;
   paidAmount: number;
+  remainingRefundable: number;
   service?: string;
+  raw?: any;
   sourceTable?: "booking_invoices" | "invoices" | "clients";
 }
 
@@ -77,15 +95,14 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
   const { accounts = [] } = useAccounts();
 
   const formRef = useRef<HTMLDivElement>(null);
-  const lastSearchedRef = useRef<string>("");
 
-  // Line 1: Date | Type | Original Invoice / PNR / Ticket No * | Party
+  // Line 1: Date | Type | Original Booking Invoice * | Party
   const [refundDate, setRefundDate] = useState<string>(
     () => getTodayDateString()
   );
   const [actionType, setActionType] = useState<"refund" | "void">("refund");
+  const [bookingPickerOpen, setBookingPickerOpen] = useState(false);
   const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [isSearching, setIsSearching] = useState(false);
   const [matchedBooking, setMatchedBooking] = useState<MatchedBooking | null>(null);
   const [partyName, setPartyName] = useState("");
 
@@ -195,147 +212,78 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
     }
   }, [open, editingRefund?.id, actionType, fetchNextNumber]);
 
-  // Fetch recent refunds for compact sheet below form (strictly agency-scoped)
-  const { data: recentRefunds = [], refetch: refetchRecentRefunds } = useQuery({
-    queryKey: ["recent_sales_refunds", currentAgencyId],
+  // Fetch agency bookings & refunds for searchable booking picker + validation
+  const { data: agencyBookings = [] } = useQuery({
+    queryKey: ["booking_invoices", currentAgencyId],
     queryFn: async () => {
       const activeAgencyId = currentAgencyId || (await getAuthenticatedAgencyId());
       if (!activeAgencyId) return [];
-      const { data } = await (supabase as any)
-        .from("refunds")
-        .select("*")
-        .eq("agency_id", activeAgencyId)
-        .order("refund_date", { ascending: false })
-        .limit(5);
-      return data || [];
+      return fetchAgencyBookingInvoices(activeAgencyId);
     },
     enabled: open && !!currentAgencyId,
   });
 
-  // Recent refunds query uses updated preview state directly without local random prefix
-
-  // Search booking / invoice by Invoice No, PNR, or Ticket No
-  const executeSearchInvoice = async (queryText?: string) => {
-    const query = (queryText ?? invoiceSearch).trim();
-    if (!query) {
-      toast.error("Please enter an Invoice No, PNR, or Ticket No to search");
-      return;
-    }
-
-    setIsSearching(true);
-    try {
+  const { data: agencyRefunds = [], refetch: refetchRecentRefunds } = useQuery({
+    queryKey: ["refunds", currentAgencyId],
+    queryFn: async () => {
       const activeAgencyId = currentAgencyId || (await getAuthenticatedAgencyId());
-      if (!activeAgencyId) {
-        toast.error("Unable to verify your active agency");
+      if (!activeAgencyId) return [];
+      return fetchAgencyRefunds(activeAgencyId);
+    },
+    enabled: open && !!currentAgencyId,
+  });
+
+  const recentRefunds = useMemo(() => (agencyRefunds || []).slice(0, 5), [agencyRefunds]);
+
+  const handleSelectBooking = useCallback(
+    (inv: any) => {
+      const summary = computeBookingRefundSummary(inv, agencyRefunds);
+      const rawStatus = String(inv?.payment_status || inv?.status || "").toLowerCase().trim();
+      if (
+        inv?.is_void === true ||
+        rawStatus === "void" ||
+        rawStatus === "refunded" ||
+        rawStatus === "cancelled"
+      ) {
+        toast.error(
+          `Invoice ${inv.invoice_no || ""} is already ${rawStatus || "closed"} and cannot be refunded again.`
+        );
+        return;
+      }
+      if (actionType === "refund" && summary.remainingRefundable <= 0) {
+        toast.error(
+          summary.lockedReason || "No refundable paid balance remains on this booking."
+        );
         return;
       }
 
-      // 1. Search canonical booking_invoices table first
-      const { data: biData } = await (supabase as any)
-        .from("booking_invoices")
-        .select("id, invoice_no, party_id, pnr, ticket_no, client_amount, paid_amount, service, is_void, party:parties!party_id(name)")
-        .eq("agency_id", activeAgencyId)
-        .or(`invoice_no.ilike.%${query}%,pnr.ilike.%${query}%,ticket_no.ilike.%${query}%`)
-        .limit(1)
-        .maybeSingle();
-
-      if (biData) {
-        if (biData.is_void) {
-          toast.warning(`Invoice ${biData.invoice_no} is already voided`);
-        }
-        const match: MatchedBooking = {
-          id: biData.id,
-          invoiceNo: biData.invoice_no,
-          clientName: biData.party?.name || "Customer",
-          partyId: biData.party_id || undefined,
-          pnr: biData.pnr || undefined,
-          ticketNo: biData.ticket_no || undefined,
-          totalAmount: Number(biData.client_amount) || 0,
-          paidAmount: Number(biData.paid_amount) || 0,
-          service: biData.service || "Booking",
-          sourceTable: "booking_invoices",
-        };
-        setMatchedBooking(match);
-        setPartyName(match.clientName);
-        setClientRefundAmount(String(match.paidAmount || match.totalAmount));
-        toast.success(`Matched invoice: ${match.invoiceNo} (${match.clientName})`);
-        return;
+      const clientName = inv.party?.name || inv.client_name || "Customer";
+      const match: MatchedBooking = {
+        id: inv.id,
+        invoiceNo: inv.invoice_no,
+        clientName,
+        partyId: inv.party_id || undefined,
+        vendorId: inv.vendor_id || undefined,
+        vendorName: inv.vendor?.name || undefined,
+        pnr: inv.pnr || undefined,
+        ticketNo: inv.ticket_no || undefined,
+        totalAmount: summary.totalAmount,
+        paidAmount: summary.paidAmount,
+        remainingRefundable: summary.remainingRefundable,
+        service: inv.service || "Booking",
+        raw: inv,
+        sourceTable: "booking_invoices",
+      };
+      setMatchedBooking(match);
+      setInvoiceSearch(inv.invoice_no || inv.pnr || inv.ticket_no || "");
+      setPartyName(clientName);
+      if (actionType === "refund") {
+        setClientRefundAmount(String(summary.remainingRefundable));
       }
-
-      // 2. Fallback: legacy invoices table
-      const { data: invData } = await (supabase as any)
-        .from("invoices")
-        .select("id, invoice_number, amount, amount_paid, balance_due, client_id, item_description")
-        .eq("agency_id", activeAgencyId)
-        .ilike("invoice_number", `%${query}%`)
-        .limit(1)
-        .maybeSingle();
-
-      if (invData) {
-        let name = "Customer";
-        if (invData.client_id) {
-          const { data: client } = await (supabase as any)
-            .from("clients")
-            .select("name, pnr, passport_number")
-            .eq("agency_id", activeAgencyId)
-            .eq("id", invData.client_id)
-            .maybeSingle();
-          if (client?.name) name = client.name;
-        }
-
-        const match: MatchedBooking = {
-          id: invData.id,
-          invoiceNo: invData.invoice_number,
-          clientName: name,
-          totalAmount: Number(invData.amount) || 0,
-          paidAmount: Number(invData.amount_paid) || 0,
-          service: invData.item_description || "Booking",
-          sourceTable: "invoices",
-        };
-
-        setMatchedBooking(match);
-        setPartyName(name);
-        setClientRefundAmount(String(match.paidAmount || match.totalAmount));
-        toast.success(`Matched invoice: ${match.invoiceNo} (${match.clientName})`);
-        return;
-      }
-
-      // 3. Fallback: legacy clients / bookings table
-      const { data: bookingData } = await (supabase as any)
-        .from("clients")
-        .select("id, name, pnr, selling_price, amount_paid, travel_type, passport_number")
-        .eq("agency_id", activeAgencyId)
-        .or(`pnr.ilike.%${query}%,name.ilike.%${query}%,passport_number.ilike.%${query}%`)
-        .limit(1)
-        .maybeSingle();
-
-      if (bookingData) {
-        const match: MatchedBooking = {
-          id: bookingData.id,
-          invoiceNo: `INV-${bookingData.pnr || bookingData.id.slice(0, 6)}`,
-          clientName: bookingData.name,
-          pnr: bookingData.pnr,
-          totalAmount: Number(bookingData.selling_price) || 0,
-          paidAmount: Number(bookingData.amount_paid) || 0,
-          service: bookingData.travel_type || "Air Ticket",
-          sourceTable: "clients",
-        };
-
-        setMatchedBooking(match);
-        setPartyName(bookingData.name);
-        setClientRefundAmount(String(match.paidAmount || match.totalAmount));
-        toast.success(`Matched booking: ${match.clientName} (PNR: ${match.pnr || "N/A"})`);
-        return;
-      }
-
-      toast.info("No matching invoice found. You can enter details manually.");
-      setMatchedBooking(null);
-    } catch (err: unknown) {
-      handleSupabaseError(err, "Failed to search for invoice", "RefundVoidForm.handleSearch");
-    } finally {
-      setIsSearching(false);
-    }
-  };
+      setBookingPickerOpen(false);
+    },
+    [actionType, agencyRefunds]
+  );
 
   const rawClientRefundNum = Number.parseFloat(clientRefundAmount);
   const rawVendorRefundNum = Number.parseFloat(vendorRefundAmount);
@@ -347,7 +295,38 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
     isEditMode &&
       initialEditSnapshot &&
       (clientRefundNum !== initialEditSnapshot.clientRefundAmount ||
-        vendorRefundNum !== initialEditSnapshot.vendorRefundAmount)
+        vendorRefundNum !== initialEditSnapshot.vendorRefundAmount ||
+        deductionsNum !== initialEditSnapshot.deductionsAmount)
+  );
+
+  const journalPreview = useMemo(
+    () =>
+      buildRefundJournalPreview({
+        actionType,
+        clientRefund: clientRefundNum,
+        serviceCharge: deductionsNum,
+        vendorRefund: vendorRefundNum,
+        pendingVendorRefund,
+        bookingTotal: matchedBooking?.totalAmount || 0,
+        paidAmount: matchedBooking?.paidAmount || 0,
+        accountLabel:
+          paymentMode === "bank" && selectedBank
+            ? selectedBank
+            : paymentMode === "bank"
+              ? "Bank Account"
+              : "Cash in Hand",
+      }),
+    [
+      actionType,
+      clientRefundNum,
+      deductionsNum,
+      vendorRefundNum,
+      pendingVendorRefund,
+      matchedBooking?.totalAmount,
+      matchedBooking?.paidAmount,
+      paymentMode,
+      selectedBank,
+    ]
   );
 
   const handleSave = async () => {
@@ -359,6 +338,14 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
     }
 
     if (isEditMode && editingRefund && initialEditSnapshot) {
+      const linkedBooking = editingRefund.booking_id
+        ? agencyBookings.find((b: any) => b.id === editingRefund.booking_id)
+        : null;
+      const maxTotalReversed = linkedBooking
+        ? computeBookingRefundSummary(linkedBooking, agencyRefunds, editingRefund.id)
+            .remainingRefundable
+        : null;
+
       const evaluation = evaluateRefundEdit(
         initialEditSnapshot,
         {
@@ -369,7 +356,8 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
           notes,
         },
         actionType,
-        editReason
+        editReason,
+        maxTotalReversed
       );
 
       if (evaluation.noChanges) {
@@ -443,16 +431,6 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
       return;
     }
 
-    if (!invoiceSearch.trim() && !matchedBooking) {
-      toast.error("Please specify target invoice, PNR, or ticket number");
-      return;
-    }
-
-    if (!reason.trim()) {
-      toast.error(`Please provide a ${actionType === "void" ? "void" : "refund"} reason`);
-      return;
-    }
-
     const rawClientAmt = Number.parseFloat(clientRefundAmount);
     const rawDeductions = Number.parseFloat(deductionsAmount);
     const rawVendorRefAmt = Number.parseFloat(vendorRefundAmount);
@@ -460,15 +438,27 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
     const deductions = Number.isFinite(rawDeductions) ? rawDeductions : 0;
     const vendorRefAmt = Number.isFinite(rawVendorRefAmt) ? rawVendorRefAmt : 0;
 
-    if (clientAmt < 0 || deductions < 0 || vendorRefAmt < 0) {
-      toast.error("Amounts cannot be negative");
+    const bookingValidation = validateRefundAgainstBooking({
+      actionType,
+      booking: matchedBooking?.raw || (matchedBooking ? {
+        id: matchedBooking.id,
+        invoice_no: matchedBooking.invoiceNo,
+        client_amount: matchedBooking.totalAmount,
+        paid_amount: matchedBooking.paidAmount,
+      } : null),
+      existingRefunds: agencyRefunds,
+      clientRefund: clientAmt,
+      serviceCharge: deductions,
+      vendorRefund: vendorRefAmt,
+    });
+
+    if (!bookingValidation.ok) {
+      toast.error(bookingValidation.error || "Please select a valid booking invoice.");
       return;
     }
 
-    // When Type = Refund: Client Refund is REQUIRED (> 0)
-    // When Type = Void: Void Charges is OPTIONAL (no validation error if empty or 0)
-    if (actionType === "refund" && clientAmt <= 0) {
-      toast.error("Client refund amount must be greater than zero");
+    if (!reason.trim()) {
+      toast.error(`Please provide a ${actionType === "void" ? "void" : "refund"} reason`);
       return;
     }
 
@@ -533,7 +523,11 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
         const data = await rpcWithPreSqlFallback(
           supabase as any,
           "record_refund",
-          { ...legacyParams, p_request_id: requestId },
+          {
+            ...legacyParams,
+            p_request_id: requestId,
+            p_pending_vendor_refund: actionType === "refund" ? pendingVendorRefund : false,
+          },
           { legacyParams, isAutoMode: !isManualRecordNo }
         );
         if (data && data.success === false) {
@@ -622,16 +616,6 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
     isDirty,
     onSave: handleSave,
     onCancel: () => onOpenChange(false),
-    onBeforeAdvance: (el) => {
-      if (el.dataset.enterSearch === "true") {
-        const q = invoiceSearch.trim();
-        if (q && q !== lastSearchedRef.current) {
-          lastSearchedRef.current = q;
-          executeSearchInvoice(q);
-          return false;
-        }
-      }
-    },
   });
 
   const lockedRefundNumber =
@@ -714,75 +698,134 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                 </Select>
               </div>
 
-              {/* Original Invoice / PNR / Ticket No * */}
+              {/* Original Booking Invoice * (Searchable Dropdown) */}
               <div className="lg:col-span-5 space-y-1">
-                <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                  <span>Original Invoice / PNR / Ticket No <span className="text-red-500">*</span></span>
+                <Label htmlFor="refund-booking-select" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                  <span>Original Booking Invoice <span className="text-red-500">*</span></span>
                   {isEditMode && <Lock className="w-2.5 h-2.5 text-amber-600" />}
                 </Label>
                 {isEditMode ? (
                   <Input
+                    id="refund-booking-select"
+                    name="refundBookingNo"
                     value={invoiceSearch || "—"}
                     readOnly
                     tabIndex={-1}
                     className="h-8 text-xs font-mono uppercase bg-slate-100 dark:bg-slate-800 cursor-not-allowed"
                   />
                 ) : (
-                  <div className="relative">
-                    <Input
-                      value={invoiceSearch}
-                      onChange={(e) => {
-                        lastSearchedRef.current = "";
-                        setInvoiceSearch(e.target.value);
-                      }}
-                      onPaste={(e) => {
-                        const pasted = e.clipboardData.getData("text");
-                        if (pasted) {
-                          e.preventDefault();
-                          const cleaned = cleanPastedSearch(pasted);
-                          lastSearchedRef.current = cleaned.trim();
-                          setInvoiceSearch(cleaned);
-                          setTimeout(() => executeSearchInvoice(cleaned), 0);
-                        }
-                      }}
-                      data-enter-search="true"
-                      required
-                      data-required-message="Please specify target invoice, PNR, or ticket number"
-                      placeholder="e.g. INV-1004, PNR, Ticket #"
-                      className="h-8 text-xs font-mono uppercase pr-20"
-                    />
-                    <div className="absolute right-1 top-1/2 -translate-y-1/2">
+                  <Popover open={bookingPickerOpen} onOpenChange={setBookingPickerOpen}>
+                    <PopoverTrigger asChild>
                       <Button
+                        id="refund-booking-select"
                         type="button"
-                        size="sm"
-                        tabIndex={-1}
-                        onClick={() => {
-                          lastSearchedRef.current = invoiceSearch.trim();
-                          executeSearchInvoice();
-                        }}
-                        disabled={isSearching}
-                        data-compact-btn=""
-                        className="h-6 text-[10px] px-2 bg-[#0B192C] hover:bg-[#1E3E62] text-white cursor-pointer"
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={bookingPickerOpen}
+                        className="w-full h-8 justify-between text-xs font-normal px-2.5 bg-background"
                       >
-                        <Search className="w-2.5 h-2.5 mr-1" />
-                        {isSearching ? "..." : "Search"}
+                        <span className="truncate font-mono">
+                          {matchedBooking
+                            ? `${matchedBooking.invoiceNo || matchedBooking.pnr} — ${matchedBooking.clientName}`
+                            : "Select invoice #, ticket, PNR, or party..."}
+                        </span>
+                        <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
                       </Button>
-                    </div>
-                  </div>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[460px] max-w-[92vw] p-0" align="start">
+                      <Command>
+                        <CommandInput
+                          placeholder="Search invoice #, ticket, PNR, or party name..."
+                          className="h-9 text-xs"
+                        />
+                        <CommandList className="max-h-64">
+                          <CommandEmpty className="py-4 text-center text-xs text-muted-foreground">
+                            No matching booking invoices found.
+                          </CommandEmpty>
+                          <CommandGroup>
+                            {agencyBookings.map((inv: any) => {
+                              const summary = computeBookingRefundSummary(inv, agencyRefunds);
+                              const cName = inv.party?.name || inv.client_name || "Customer";
+                              const searchValue = [
+                                inv.invoice_no,
+                                inv.ticket_no,
+                                inv.pnr,
+                                cName,
+                                inv.service,
+                              ]
+                                .filter(Boolean)
+                                .join(" ");
+                              const isSelected = matchedBooking?.id === inv.id;
+
+                              return (
+                                <CommandItem
+                                  key={inv.id}
+                                  value={searchValue}
+                                  onSelect={() => handleSelectBooking(inv)}
+                                  className={`flex items-center justify-between gap-2 text-xs py-2 cursor-pointer ${
+                                    summary.isFullyLocked ? "opacity-60" : ""
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <Check
+                                        className={`h-3.5 w-3.5 shrink-0 ${
+                                          isSelected ? "opacity-100 text-purple-600" : "opacity-0"
+                                        }`}
+                                      />
+                                      <span className="font-mono font-bold text-foreground">
+                                        {inv.invoice_no}
+                                      </span>
+                                      <span className="font-medium truncate">{cName}</span>
+                                    </div>
+                                    <div className="pl-5 text-[10px] text-muted-foreground font-mono truncate">
+                                      {[
+                                        inv.ticket_no ? `Tkt: ${inv.ticket_no}` : null,
+                                        inv.pnr ? `PNR: ${inv.pnr}` : null,
+                                        `Paid: PKR ${summary.paidAmount.toLocaleString()}`,
+                                        !summary.isFullyLocked
+                                          ? `Avail: PKR ${summary.remainingRefundable.toLocaleString()}`
+                                          : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" • ")}
+                                    </div>
+                                  </div>
+                                  {summary.isFullyLocked && (
+                                    <Badge variant="outline" className="text-[9px] shrink-0">
+                                      {inv.payment_status === "refunded"
+                                        ? "Refunded"
+                                        : inv.is_void || inv.payment_status === "void"
+                                          ? "Void"
+                                          : summary.paidAmount <= 0
+                                            ? "Unpaid"
+                                            : "Maxed"}
+                                    </Badge>
+                                  )}
+                                </CommandItem>
+                              );
+                            })}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
                 )}
               </div>
 
               {/* Party (auto-filled, read-only) */}
               <div className="lg:col-span-3 space-y-1">
-                <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                <Label htmlFor="refund-party-name" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
                   <span>Party Name</span>
                   {isEditMode && <Lock className="w-2.5 h-2.5 text-amber-600" />}
                 </Label>
                 <Input
+                  id="refund-party-name"
+                  name="refundPartyName"
                   value={partyName || (matchedBooking ? matchedBooking.clientName : "")}
                   readOnly
                   tabIndex={-1}
-                  placeholder="Auto-filled on search"
+                  placeholder="Auto-filled from booking"
                   className="h-8 text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-not-allowed font-medium"
                 />
               </div>
@@ -790,8 +833,8 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
 
             {/* Matched booking brief preview */}
             {!isEditMode && matchedBooking && (
-              <div className="p-2 bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 rounded flex items-center justify-between text-xs">
-                <div className="flex items-center gap-1.5">
+              <div className="p-2 bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 rounded flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-purple-600" />
                   <span className="font-bold text-purple-900 dark:text-purple-200">
                     {matchedBooking.clientName}
@@ -799,13 +842,17 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                   <Badge variant="outline" className="text-[10px] font-mono">
                     {matchedBooking.invoiceNo || matchedBooking.pnr}
                   </Badge>
-                  {matchedBooking.service && (
-                    <span className="text-muted-foreground text-[10px]">• {matchedBooking.service}</span>
+                  {matchedBooking.ticketNo && (
+                    <span className="text-muted-foreground text-[10px] font-mono">• Tkt: {matchedBooking.ticketNo}</span>
+                  )}
+                  {matchedBooking.pnr && (
+                    <span className="text-muted-foreground text-[10px] font-mono">• PNR: {matchedBooking.pnr}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-3 font-mono text-[11px]">
-                  <span>Total: <strong>PKR {matchedBooking.totalAmount.toLocaleString()}</strong></span>
+                  <span>Sale: <strong>PKR {matchedBooking.totalAmount.toLocaleString()}</strong></span>
                   <span>Paid: <strong className="text-teal-600">PKR {matchedBooking.paidAmount.toLocaleString()}</strong></span>
+                  <span>Remaining: <strong className="text-purple-700 dark:text-purple-300">PKR {matchedBooking.remainingRefundable.toLocaleString()}</strong></span>
                 </div>
               </div>
             )}
@@ -813,7 +860,7 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
             {/* LINE 2: Client Refund / Void Charges | Supplier Refund | Deductions | Mode | Bank */}
             <div className="grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-12 gap-2 items-end">
               <div className={actionType === "void" ? "lg:col-span-6" : paymentMode === "bank" ? "lg:col-span-3" : "lg:col-span-3"}>
-                <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                <Label htmlFor="refund-client-amount" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   {actionType === "void" ? "Void Charges (PKR)" : (
                     <>
                       Client Refund (PKR) <span className="text-red-500">*</span>
@@ -821,6 +868,8 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                   )}
                 </Label>
                 <Input
+                  id="refund-client-amount"
+                  name="clientRefundAmount"
                   type="number"
                   value={clientRefundAmount}
                   onChange={(e) => setClientRefundAmount(e.target.value)}
@@ -832,14 +881,16 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                 />
               </div>
 
-              {/* If Type != Void, show Supplier Refund and Deductions */}
+              {/* If Type != Void, show Supplier Refund and Service Charge */}
               {actionType !== "void" && (
                 <>
                   <div className={paymentMode === "bank" ? "lg:col-span-2" : "lg:col-span-3"}>
-                    <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      Supplier Refund (PKR)
+                    <Label htmlFor="refund-vendor-amount" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Vendor Refund (PKR)
                     </Label>
                     <Input
+                      id="refund-vendor-amount"
+                      name="vendorRefundAmount"
                       type="number"
                       value={vendorRefundAmount}
                       onChange={(e) => setVendorRefundAmount(e.target.value)}
@@ -849,10 +900,12 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                   </div>
 
                   <div className={paymentMode === "bank" ? "lg:col-span-2" : "lg:col-span-3"}>
-                    <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      Deductions (PKR)
+                    <Label htmlFor="refund-service-charge" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Service Charge (PKR)
                     </Label>
                     <Input
+                      id="refund-service-charge"
+                      name="serviceCharge"
                       type="number"
                       value={deductionsAmount}
                       onChange={(e) => setDeductionsAmount(e.target.value)}
@@ -926,10 +979,12 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
                 {/* Refund / Void Reason * */}
                 <div className="md:col-span-5">
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <Label htmlFor="refund-reason" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     {actionType === "void" ? "Void Reason" : "Refund Reason"} <span className="text-red-500">*</span>
                   </Label>
                   <Input
+                    id="refund-reason"
+                    name="refundReason"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder={
@@ -944,10 +999,12 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
 
                 {/* Notes / Deductions Breakdown */}
                 <div className={isEditMode || actionType === "void" ? "md:col-span-7" : "md:col-span-5"}>
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Notes / Deductions Breakdown
+                  <Label htmlFor="refund-notes" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Notes / Breakdown
                   </Label>
                   <Textarea
+                    id="refund-notes"
+                    name="refundNotes"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Airline penalty, service fee, vendor claim reference..."
@@ -989,6 +1046,31 @@ export const RefundVoidForm: React.FC<RefundVoidFormProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Live Double-Entry Preview */}
+            {!isEditMode && journalPreview.lines.length > 0 && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 text-[11px] space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Scale className="w-3.5 h-3.5 text-teal-600" />
+                    Double-Entry Ledger Preview
+                  </span>
+                  <Badge variant="outline" className="text-[10px] font-mono border-teal-300 text-teal-700 dark:text-teal-300">
+                    DR PKR {journalPreview.totalDebits.toLocaleString()} = CR PKR {journalPreview.totalCredits.toLocaleString()}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                  {journalPreview.lines.map((line, i) => (
+                    <div key={i} className="flex items-center justify-between px-2 py-1 rounded bg-background border text-[10px] font-mono">
+                      <span className={line.side === "DR" ? "text-amber-700 dark:text-amber-400 font-bold" : "text-teal-700 dark:text-teal-400 font-bold"}>
+                        {line.side} {line.account}
+                      </span>
+                      <span>PKR {line.amount.toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* COMPACT SHEET BELOW FORM: Recent Recorded Refunds & Voids (Create mode only) */}
             {!isEditMode && (
