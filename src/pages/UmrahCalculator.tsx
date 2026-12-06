@@ -49,6 +49,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { MobileUmrahCostCards } from "@/components/MobileUmrahCostCards";
+import { SeoHead } from "@/components/SeoHead";
 
 // Rate mode: "sharing" = per person rate, "room" = room rate divided by occupancy
 type RateMode = "sharing" | "room";
@@ -273,20 +274,24 @@ export default function UmrahCalculator() {
     const totalPassengers = parseValue(adultCount) + parseValue(childCount) + parseValue(infantCount);
     const passengerMultiplier = totalPassengers > 0 ? totalPassengers : 1;
 
-    const costPerPerson =
+    const baseCostPerPerson =
       convertToPKR(parseValue(visaFee), visaCurrency) +
       convertToPKR(parseValue(ticketCost), ticketCurrency) +
       makkahCostPerPerson +
       madinahCostPerPerson +
       convertToPKR(parseValue(transport), transportCurrency) +
       convertToPKR(parseValue(ziyarat), ziyaratCurrency) +
-      convertToPKR(parseValue(food), foodCurrency) +
-      convertToPKR(parseValue(serviceCharges), serviceChargesCurrency);
+      convertToPKR(parseValue(food), foodCurrency);
 
-    const baseTotal = costPerPerson * passengerMultiplier;
+    const serviceChargesPerPerson = convertToPKR(
+      parseValue(serviceCharges),
+      serviceChargesCurrency
+    );
+
+    const baseTotal = baseCostPerPerson * passengerMultiplier;
     const profitAmount = 0; // Profit removed per Master Task 2
-    const finalTotal = baseTotal + profitAmount;
-    const perPerson = costPerPerson;
+    const finalTotal = (baseCostPerPerson + serviceChargesPerPerson) * passengerMultiplier;
+    const perPerson = baseCostPerPerson + serviceChargesPerPerson;
 
     return {
       nights: totalNights,
@@ -758,6 +763,11 @@ export default function UmrahCalculator() {
 
   return (
     <div className="w-full umrah-calc-wrapper py-1">
+      <SeoHead
+        title="Umrah Cost Calculator - TAMS Pro"
+        description="Calculate SAR to PKR Umrah package costs including Makkah and Madinah hotels, visa, transport, ziyarat, and airfare."
+        path="/app/umrah-calculator"
+      />
       {/* =========================================================================
           DESKTOP LAYOUT (Container query: >= 640px)
           ONE UNIFIED SHEET, TOP TO BOTTOM: Fits in ONE screen with ZERO vertical scroll
@@ -771,6 +781,9 @@ export default function UmrahCalculator() {
             <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
               <span className="font-semibold text-foreground text-xs">1 SAR =</span>
               <Input
+                id="umrah-sar-rate"
+                name="sarToPkrRate"
+                aria-label="SAR to PKR exchange rate"
                 type="number"
                 value={sarToPkrRate}
                 onFocus={e => e.target.select()}
@@ -868,6 +881,9 @@ export default function UmrahCalculator() {
                     🕋
                   </div>
                   <Input
+                    id={`makkah-hotel-name-${hotel.id}`}
+                    name={`makkahHotelName_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Makkah Hotel ${index + 1} Name` : "Makkah Hotel Name"}
                     type="text"
                     value={hotel.name}
                     onChange={e => updateHotel(hotel.id, "name", e.target.value)}
@@ -889,6 +905,9 @@ export default function UmrahCalculator() {
                 </div>
                 <div>
                   <Input
+                    id={`makkah-hotel-nights-${hotel.id}`}
+                    name={`makkahHotelNights_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Makkah Hotel ${index + 1} Nights` : "Makkah Hotel Nights"}
                     type="number"
                     value={hotel.nights}
                     onFocus={e => e.target.select()}
@@ -899,6 +918,9 @@ export default function UmrahCalculator() {
                 </div>
                 <div>
                   <Input
+                    id={`makkah-hotel-rate-${hotel.id}`}
+                    name={`makkahHotelRate_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Makkah Hotel ${index + 1} Rate` : "Makkah Hotel Rate"}
                     type="number"
                     value={hotel.rate}
                     onFocus={e => e.target.select()}
@@ -959,6 +981,9 @@ export default function UmrahCalculator() {
                     🕌
                   </div>
                   <Input
+                    id={`madinah-hotel-name-${hotel.id}`}
+                    name={`madinahHotelName_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Madinah Hotel ${index + 1} Name` : "Madinah Hotel Name"}
                     type="text"
                     value={hotel.name}
                     onChange={e => updateHotel(hotel.id, "name", e.target.value)}
@@ -980,6 +1005,9 @@ export default function UmrahCalculator() {
                 </div>
                 <div>
                   <Input
+                    id={`madinah-hotel-nights-${hotel.id}`}
+                    name={`madinahHotelNights_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Madinah Hotel ${index + 1} Nights` : "Madinah Hotel Nights"}
                     type="number"
                     value={hotel.nights}
                     onFocus={e => e.target.select()}
@@ -990,6 +1018,9 @@ export default function UmrahCalculator() {
                 </div>
                 <div>
                   <Input
+                    id={`madinah-hotel-rate-${hotel.id}`}
+                    name={`madinahHotelRate_${hotel.id}`}
+                    aria-label={arr.length > 1 ? `Madinah Hotel ${index + 1} Rate` : "Madinah Hotel Rate"}
                     type="number"
                     value={hotel.rate}
                     onFocus={e => e.target.select()}
@@ -1056,6 +1087,9 @@ export default function UmrahCalculator() {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  id="umrah-ticket-cost"
+                  name="ticketCost"
+                  aria-label="Air Ticket Cost"
                   type="number"
                   value={ticketCost}
                   onFocus={e => e.target.select()}
@@ -1082,6 +1116,9 @@ export default function UmrahCalculator() {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  id="umrah-visa-fee"
+                  name="visaFee"
+                  aria-label="Visa Fee"
                   type="number"
                   value={visaFee}
                   onFocus={e => e.target.select()}
@@ -1111,6 +1148,9 @@ export default function UmrahCalculator() {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  id="umrah-transport"
+                  name="transport"
+                  aria-label="Transport Cost"
                   type="number"
                   value={transport}
                   onFocus={e => e.target.select()}
@@ -1137,6 +1177,9 @@ export default function UmrahCalculator() {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  id="umrah-ziyarat"
+                  name="ziyarat"
+                  aria-label="Ziyarat Cost"
                   type="number"
                   value={ziyarat}
                   onFocus={e => e.target.select()}
@@ -1163,6 +1206,9 @@ export default function UmrahCalculator() {
               </div>
               <div className="flex items-center gap-2">
                 <Input
+                  id="umrah-food"
+                  name="food"
+                  aria-label="Food and Add-ons Cost"
                   type="number"
                   value={food}
                   onFocus={e => e.target.select()}
@@ -1205,6 +1251,9 @@ export default function UmrahCalculator() {
                     <Minus className="w-3 h-3" />
                   </button>
                   <input
+                    id="umrah-adults"
+                    name="adultCount"
+                    aria-label="Adults count"
                     type="number"
                     inputMode="numeric"
                     value={adultCount}
@@ -1236,6 +1285,9 @@ export default function UmrahCalculator() {
                     <Minus className="w-3 h-3" />
                   </button>
                   <input
+                    id="umrah-children"
+                    name="childCount"
+                    aria-label="Children count"
                     type="number"
                     inputMode="numeric"
                     value={childCount}
@@ -1267,6 +1319,9 @@ export default function UmrahCalculator() {
                     <Minus className="w-3 h-3" />
                   </button>
                   <input
+                    id="umrah-infants"
+                    name="infantCount"
+                    aria-label="Infants count"
                     type="number"
                     inputMode="numeric"
                     value={infantCount}
@@ -1300,6 +1355,9 @@ export default function UmrahCalculator() {
               <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">Service Charges:</span>
               <div className="flex items-center gap-1">
                 <Input
+                  id="umrah-service-charges"
+                  name="serviceCharges"
+                  aria-label="Service Charges"
                   type="number"
                   value={serviceCharges}
                   onFocus={e => e.target.select()}
@@ -1518,8 +1576,11 @@ export default function UmrahCalculator() {
         <div className="rounded-xl border border-border bg-card p-3 shadow-xs space-y-2.5">
           {/* Row 1: Exchange Rate */}
           <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-muted-foreground uppercase">1 SAR (in PKR)</label>
+            <label htmlFor="umrah-mobile-sar-rate" className="text-[11px] font-semibold text-muted-foreground uppercase">1 SAR (in PKR)</label>
             <Input
+              id="umrah-mobile-sar-rate"
+              name="mobileSarToPkrRate"
+              aria-label="1 SAR in PKR"
               type="number"
               inputMode="decimal"
               value={sarToPkrRate}
@@ -1626,7 +1687,7 @@ export default function UmrahCalculator() {
           <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
             {/* Adults */}
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Adults</label>
+              <label htmlFor="umrah-mobile-adults" className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Adults</label>
               <div className="flex items-center border border-border rounded-xl bg-background overflow-hidden h-11 min-h-[44px]">
                 <button
                   type="button"
@@ -1637,6 +1698,9 @@ export default function UmrahCalculator() {
                   <Minus className="w-4 h-4" />
                 </button>
                 <input
+                  id="umrah-mobile-adults"
+                  name="mobileAdultCount"
+                  aria-label="Adults"
                   type="number"
                   inputMode="numeric"
                   value={adultCount}
@@ -1658,7 +1722,7 @@ export default function UmrahCalculator() {
 
             {/* Children */}
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Children</label>
+              <label htmlFor="umrah-mobile-children" className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Children</label>
               <div className="flex items-center border border-border rounded-xl bg-background overflow-hidden h-11 min-h-[44px]">
                 <button
                   type="button"
@@ -1669,6 +1733,9 @@ export default function UmrahCalculator() {
                   <Minus className="w-4 h-4" />
                 </button>
                 <input
+                  id="umrah-mobile-children"
+                  name="mobileChildCount"
+                  aria-label="Children"
                   type="number"
                   inputMode="numeric"
                   value={childCount}
@@ -1690,7 +1757,7 @@ export default function UmrahCalculator() {
 
             {/* Infants */}
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Infants</label>
+              <label htmlFor="umrah-mobile-infants" className="text-[10px] font-semibold text-muted-foreground uppercase block text-center">Infants</label>
               <div className="flex items-center border border-border rounded-xl bg-background overflow-hidden h-11 min-h-[44px]">
                 <button
                   type="button"
@@ -1701,6 +1768,9 @@ export default function UmrahCalculator() {
                   <Minus className="w-4 h-4" />
                 </button>
                 <input
+                  id="umrah-mobile-infants"
+                  name="mobileInfantCount"
+                  aria-label="Infants"
                   type="number"
                   inputMode="numeric"
                   value={infantCount}
@@ -1725,9 +1795,12 @@ export default function UmrahCalculator() {
         {/* Service Charges (Profit removed per Task 2) */}
         <div className="rounded-xl border border-border bg-card p-3 shadow-xs">
           <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-muted-foreground uppercase">Service Charges</label>
+            <label htmlFor="umrah-mobile-service-charges" className="text-[11px] font-semibold text-muted-foreground uppercase">Service Charges</label>
             <div className="flex items-center gap-2">
               <Input
+                id="umrah-mobile-service-charges"
+                name="mobileServiceCharges"
+                aria-label="Service Charges"
                 type="number"
                 inputMode="decimal"
                 value={serviceCharges}

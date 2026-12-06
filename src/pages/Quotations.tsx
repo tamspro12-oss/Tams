@@ -392,6 +392,9 @@ export default function Quotations() {
         <div className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
+            id="quotations-search"
+            name="quotationsSearch"
+            aria-label="Search quotations by quotation number, client, title, or phone"
             className="pl-9 pr-8 h-11 md:h-9 text-base md:text-xs rounded-lg"
             placeholder="Search by quotation #, client, title, phone..."
             value={search}

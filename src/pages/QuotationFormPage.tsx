@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/SearchableSelect";
 import { AddPartyDialog } from "@/components/parties/AddPartyDialog";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
+import { SeoHead } from "@/components/SeoHead";
 import {
   type ServiceType,
   type TripType,
@@ -813,6 +814,11 @@ export default function QuotationFormPage() {
       }}
       className="max-w-7xl mx-auto -my-2 lg:-my-3 px-1 sm:px-2 py-1.5 flex flex-col gap-2 lg:max-h-[calc(100dvh-5.25rem)] lg:overflow-hidden"
     >
+      <SeoHead
+        title={isEdit ? "Edit Quotation - TAMS Pro" : "New Quotation - TAMS Pro"}
+        description="Create or edit travel quotation."
+        path="/app/leads-quotes/quotations/new"
+      />
       {/* HEADER ROW: Back arrow + title "New Quotation" + subtitle on left | [Cancel] [Save & PDF] [Save Quotation] on right */}
       <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

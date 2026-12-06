@@ -739,6 +739,15 @@ export function ExcelGrid<T = any>({
                   return (
                     <th
                       key={col.key}
+                      aria-sort={
+                        col.sortable === false
+                          ? undefined
+                          : isSorted
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                      }
                       style={{
                         width: col.width,
                         minWidth: col.minWidth || 100,
@@ -759,28 +768,33 @@ export function ExcelGrid<T = any>({
                           col.align === "right" ? "justify-end" : col.align === "center" ? "justify-center" : "justify-start"
                         )}
                       >
-                        <span
-                          onClick={() => col.sortable !== false && handleHeaderSort(col.key)}
-                          className={cn(
-                            "cursor-pointer hover:text-teal-300 transition-colors inline-flex items-center gap-1",
-                            isSorted ? "text-teal-400 font-bold" : ""
-                          )}
-                        >
-                          {col.header}
-                          {col.sortable !== false && (
-                            <span className="text-[10px]">
+                        {col.sortable !== false ? (
+                          <button
+                            type="button"
+                            data-compact-btn=""
+                            aria-label={`Sort by ${col.header}`}
+                            onClick={() => handleHeaderSort(col.key)}
+                            className={cn(
+                              "group cursor-pointer hover:text-teal-300 transition-colors inline-flex items-center gap-1 uppercase tracking-wider font-semibold",
+                              isSorted ? "text-teal-400 font-bold" : "text-slate-100"
+                            )}
+                          >
+                            <span>{col.header}</span>
+                            <span className="inline-flex items-center">
                               {isSorted ? (
                                 sortDir === "asc" ? (
-                                  <ArrowUp className="w-3 h-3 text-teal-400" />
+                                  <ArrowUp className="w-3.5 h-3.5 text-teal-400" />
                                 ) : (
-                                  <ArrowDown className="w-3 h-3 text-teal-400" />
+                                  <ArrowDown className="w-3.5 h-3.5 text-teal-400" />
                                 )
                               ) : (
-                                <ArrowUpDown className="w-2.5 h-2.5 opacity-40 hover:opacity-100" />
+                                <ArrowUpDown className="w-3.5 h-3.5 text-slate-300 opacity-75 group-hover:opacity-100" />
                               )}
                             </span>
-                          )}
-                        </span>
+                          </button>
+                        ) : (
+                          <span>{col.header}</span>
+                        )}
 
                         {/* Per-column filter trigger */}
                         {col.filterable !== false && (
@@ -835,6 +849,8 @@ export function ExcelGrid<T = any>({
                                     >
                                       <input
                                         type="checkbox"
+                                        name={`col_filter_opt_${col.key}`}
+                                        aria-label={`Filter ${col.header}: ${opt}`}
                                         checked={isChecked}
                                         onChange={() => toggleCheckboxFilter(col.key, opt)}
                                         className="rounded text-teal-600 w-3.5 h-3.5 cursor-pointer"
@@ -850,6 +866,9 @@ export function ExcelGrid<T = any>({
                           ) : (
                             <div className="flex items-center gap-1">
                               <Input
+                                id={`col-filter-${col.key}`}
+                                name={`col_filter_${col.key}`}
+                                aria-label={`Filter ${col.header}`}
                                 autoFocus
                                 value={columnFilters[col.key] || ""}
                                 onChange={(e) => setColumnFilter(col.key, e.target.value)}

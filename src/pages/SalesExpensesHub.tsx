@@ -1671,6 +1671,9 @@ export default function SalesExpensesHub() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
+                id="sales-invoices-search"
+                name="invoiceSearch"
+                aria-label="Search invoices by invoice number, client name, PNR, ticket number, service, or status"
                 value={invoiceSearch}
                 onChange={(e) => setInvoiceSearch(e.target.value)}
                 onPaste={(e) => {
@@ -1754,6 +1757,9 @@ export default function SalesExpensesHub() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
+                id="sales-vouchers-search"
+                name="voucherSearch"
+                aria-label="Search vouchers by number, client or vendor, invoice number, ticket, PNR, reference, bank, mode, or amount"
                 value={voucherSearch}
                 onChange={(e) => setVoucherSearch(e.target.value)}
                 onPaste={(e) => {
@@ -1837,6 +1843,9 @@ export default function SalesExpensesHub() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
+                id="sales-refunds-search"
+                name="refundSearch"
+                aria-label="Search refunds and voids by number, invoice number, ticket, PNR, party name, reason, mode, or amount"
                 value={refundSearch}
                 onChange={(e) => setRefundSearch(e.target.value)}
                 onPaste={(e) => {
@@ -1913,6 +1922,9 @@ export default function SalesExpensesHub() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
+                id="sales-expenses-search"
+                name="expenseSearch"
+                aria-label="Search expenses by category, particulars, reference number, paid from, or amount"
                 value={expenseSearch}
                 onChange={(e) => setExpenseSearch(e.target.value)}
                 onPaste={(e) => {

@@ -292,6 +292,7 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
                   </Label>
                   <Input
                     id="doc-email-to"
+                    name="recipientEmail"
                     type="email"
                     placeholder="client@example.com"
                     value={recipientEmail}
@@ -308,6 +309,7 @@ export const SendDocumentEmailDialog: React.FC<SendDocumentEmailDialogProps> = (
                   </Label>
                   <Input
                     id="doc-email-subject"
+                    name="subject"
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}

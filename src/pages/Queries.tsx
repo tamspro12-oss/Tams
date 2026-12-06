@@ -297,6 +297,9 @@ export default function Queries() {
         <div className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
+            id="queries-search"
+            name="queriesSearch"
+            aria-label="Search queries by client, phone, request text, or assignee"
             className="pl-9 pr-8 h-11 md:h-9 text-base md:text-xs rounded-lg"
             placeholder="Search by client, phone, request text, assignee..."
             value={searchInput}

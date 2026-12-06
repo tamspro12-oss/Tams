@@ -362,6 +362,9 @@ export default function NotificationsHub() {
           <div className="relative flex-1 min-w-0 md:min-w-[200px]">
             <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
+              id="notifications-search"
+              name="notificationsSearch"
+              aria-label="Search notifications by title, client, invoice number, PNR, or ticket number"
               type="text"
               placeholder="Search by title, client, invoice no, PNR, or ticket no..."
               value={searchQuery}

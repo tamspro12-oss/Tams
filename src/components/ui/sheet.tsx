@@ -5,7 +5,46 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Sheet = SheetPrimitive.Root;
+const blurSheetFocus = () => {
+  if (
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.closest('[role="dialog"], [role="alertdialog"]')
+  ) {
+    document.activeElement.blur();
+  }
+};
+
+const Sheet: React.FC<React.ComponentPropsWithoutRef<typeof SheetPrimitive.Root>> = ({
+  open,
+  onOpenChange,
+  ...props
+}) => {
+  React.useLayoutEffect(() => {
+    if (open === false) {
+      blurSheetFocus();
+    }
+  }, [open]);
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        blurSheetFocus();
+      }
+      onOpenChange?.(nextOpen);
+    },
+    [onOpenChange]
+  );
+
+  return (
+    <SheetPrimitive.Root
+      {...(open !== undefined ? { open } : {})}
+      onOpenChange={handleOpenChange}
+      {...props}
+    />
+  );
+};
+Sheet.displayName = "Sheet";
 
 const SheetTrigger = SheetPrimitive.Trigger;
 
@@ -52,22 +91,74 @@ interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
   VariantProps<typeof sheetVariants> { }
 
+const blurActiveInsideSheet = (container: HTMLElement | null) => {
+  if (
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement &&
+    container?.contains(document.activeElement)
+  ) {
+    document.activeElement.blur();
+  }
+};
+
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, ...props }, ref) => (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content ref={ref} data-sheet-content="" className={cn(sheetVariants({ side }), className)} {...props}>
-        {children}
-        <SheetPrimitive.Close
-          data-sheet-close=""
-          className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
+  ({ side = "right", className, children, onCloseAutoFocus, onEscapeKeyDown, onPointerDownOutside, ...props }, ref) => {
+    const innerRef = React.useRef<HTMLDivElement | null>(null);
+    const setCombinedRef = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        innerRef.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      },
+      [ref]
+    );
+
+    React.useLayoutEffect(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.activeElement instanceof HTMLElement &&
+        innerRef.current &&
+        !innerRef.current.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
+    }, []);
+
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <SheetPrimitive.Content
+          ref={setCombinedRef}
+          data-sheet-content=""
+          onEscapeKeyDown={(e) => {
+            blurActiveInsideSheet(innerRef.current);
+            onEscapeKeyDown?.(e);
+          }}
+          onPointerDownOutside={(e) => {
+            blurActiveInsideSheet(innerRef.current);
+            onPointerDownOutside?.(e);
+          }}
+          onCloseAutoFocus={(e) => {
+            blurActiveInsideSheet(innerRef.current);
+            onCloseAutoFocus?.(e);
+          }}
+          className={cn(sheetVariants({ side }), className)}
+          {...props}
         >
-          <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
-        </SheetPrimitive.Close>
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  ),
+          {children}
+          <SheetPrimitive.Close
+            data-sheet-close=""
+            onPointerDown={() => blurActiveInsideSheet(innerRef.current)}
+            onClick={() => blurActiveInsideSheet(innerRef.current)}
+            className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
+          >
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </SheetPrimitive.Close>
+        </SheetPrimitive.Content>
+      </SheetPortal>
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 

@@ -1114,6 +1114,12 @@ export default function ReportsHub() {
                 showEntryTypeFilter={false}
                 showServiceFilter={false}
                 searchPlaceholder="Find in statement (voucher #, particular, party)..."
+                hasExtraActiveFilters={overdueBucket !== "none" || onlyUnpaid}
+                onReset={() => {
+                  setFilters(defaultFilterState);
+                  setOverdueBucket("none");
+                  setOnlyUnpaid(false);
+                }}
               />
 
               {/* Toggles Bar: Detailed Journal Lines, Only Unpaid Invoices, Overdue buttons */}

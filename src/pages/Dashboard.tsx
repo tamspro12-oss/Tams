@@ -25,6 +25,7 @@ import { useUnifiedAlerts } from "@/hooks/useUnifiedAlerts";
 import { openPaymentVoucher } from "@/lib/openPaymentVoucher";
 import { normalizeVoucherDirection } from "@/lib/paymentVoucherHelpers";
 import { useMemo, useState } from "react";
+import { SeoHead } from "@/components/SeoHead";
 import { useNavigate } from "react-router-dom";
 import { useRealtimeMultiTable } from "@/hooks/useRealtimeTable";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
@@ -238,6 +239,11 @@ export default function Dashboard() {
 
   return (
     <div ref={containerRef} className="relative">
+      <SeoHead
+        title="Dashboard - TAMS Pro"
+        description="Agency financial summary, dues, profit, bookings, and alerts overview."
+        path="/app/dashboard"
+      />
       {/* Pull-to-refresh indicator */}
       <div
         className="absolute top-0 left-0 right-0 flex items-center justify-center transition-all duration-200 ease-out z-20 pointer-events-none"

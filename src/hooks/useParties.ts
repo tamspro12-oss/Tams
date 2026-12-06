@@ -60,7 +60,7 @@ export function useParties(options?: { enabled?: boolean }) {
           .eq("agency_id", activeAgencyId),
         supabase
           .from("vendors")
-          .select("id, agency_id, name, phone, city, payment_amount, amount_paid, created_at")
+          .select("id, agency_id, name, contact_number, payment_amount, amount_paid, created_at")
           .eq("agency_id", activeAgencyId),
       ]);
 
@@ -104,9 +104,9 @@ export function useParties(options?: { enabled?: boolean }) {
           type: "vendor" as const,
           name: v.name,
           code: `VND-${v.id.slice(0, 4).toUpperCase()}`,
-          phone: v.phone,
-          whatsapp: v.phone,
-          city: v.city || "",
+          phone: v.contact_number || "",
+          whatsapp: v.contact_number || "",
+          city: "",
           credit_limit: 0,
           opening_balance: 0,
           current_balance: -Math.max(0, (Number(v.payment_amount) || 0) - (Number(v.amount_paid) || 0)),

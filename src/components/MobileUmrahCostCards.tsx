@@ -210,6 +210,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                   <div className="flex items-center justify-between gap-2">
                     {makkahHotels.length > 1 ? (
                       <Input
+                        id={`mobile-makkah-hotel-name-${hotel.id}`}
+                        name={`mobileMakkahHotelName_${hotel.id}`}
+                        aria-label={defaultLabel}
                         type="text"
                         value={hotel.name}
                         onChange={e => updateHotel(hotel.id, "name", e.target.value)}
@@ -251,8 +254,11 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Nights</label>
+                      <label htmlFor={`mobile-makkah-nights-${hotel.id}`} className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Nights</label>
                       <Input
+                        id={`mobile-makkah-nights-${hotel.id}`}
+                        name={`mobileMakkahNights_${hotel.id}`}
+                        aria-label={`${defaultLabel} Nights`}
                         type="number"
                         inputMode="numeric"
                         value={hotel.nights}
@@ -263,9 +269,12 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Rate & Currency</label>
+                      <label htmlFor={`mobile-makkah-rate-${hotel.id}`} className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Rate & Currency</label>
                       <div className="flex gap-1.5">
                         <Input
+                          id={`mobile-makkah-rate-${hotel.id}`}
+                          name={`mobileMakkahRate_${hotel.id}`}
+                          aria-label={`${defaultLabel} Rate`}
                           type="number"
                           inputMode="decimal"
                           value={hotel.rate}
@@ -342,6 +351,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                   <div className="flex items-center justify-between gap-2">
                     {madinahHotels.length > 1 ? (
                       <Input
+                        id={`mobile-madinah-hotel-name-${hotel.id}`}
+                        name={`mobileMadinahHotelName_${hotel.id}`}
+                        aria-label={defaultLabel}
                         type="text"
                         value={hotel.name}
                         onChange={e => updateHotel(hotel.id, "name", e.target.value)}
@@ -383,8 +395,11 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Nights</label>
+                      <label htmlFor={`mobile-madinah-nights-${hotel.id}`} className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Nights</label>
                       <Input
+                        id={`mobile-madinah-nights-${hotel.id}`}
+                        name={`mobileMadinahNights_${hotel.id}`}
+                        aria-label={`${defaultLabel} Nights`}
                         type="number"
                         inputMode="numeric"
                         value={hotel.nights}
@@ -395,9 +410,12 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Rate & Currency</label>
+                      <label htmlFor={`mobile-madinah-rate-${hotel.id}`} className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 uppercase">Rate & Currency</label>
                       <div className="flex gap-1.5">
                         <Input
+                          id={`mobile-madinah-rate-${hotel.id}`}
+                          name={`mobileMadinahRate_${hotel.id}`}
+                          aria-label={`${defaultLabel} Rate`}
                           type="number"
                           inputMode="decimal"
                           value={hotel.rate}
@@ -450,6 +468,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             <span className="text-[10px] font-mono font-bold text-slate-900 dark:text-slate-100">{fmtTotal(ticketPerPerson)}</span>
           </div>
           <Input
+            id="mobile-umrah-ticket-cost"
+            name="mobileTicketCost"
+            aria-label="Air Ticket Cost"
             type="number"
             inputMode="decimal"
             value={ticketCost}
@@ -468,6 +489,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
             <span className="text-[10px] font-mono font-bold text-slate-900 dark:text-slate-100">{fmtTotal(visaPerPerson)}</span>
           </div>
           <Input
+            id="mobile-umrah-visa-fee"
+            name="mobileVisaFee"
+            aria-label="Visa Fee"
             type="number"
             inputMode="decimal"
             value={visaFee}
@@ -486,6 +510,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
         <div className="rounded-xl p-2.5 bg-amber-50/70 ring-1 ring-amber-200/80 dark:bg-amber-950/20 dark:ring-amber-900/40 space-y-1 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 block truncate">🚌 Transport</span>
           <Input
+            id="mobile-umrah-transport"
+            name="mobileTransport"
+            aria-label="Transport Cost"
             type="number"
             inputMode="decimal"
             value={transport}
@@ -508,6 +535,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
         <div className="rounded-xl p-2.5 bg-amber-50/70 ring-1 ring-amber-200/80 dark:bg-amber-950/20 dark:ring-amber-900/40 space-y-1 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 block truncate">🕌 Ziyarat</span>
           <Input
+            id="mobile-umrah-ziyarat"
+            name="mobileZiyarat"
+            aria-label="Ziyarat Cost"
             type="number"
             inputMode="decimal"
             value={ziyarat}
@@ -530,6 +560,9 @@ export function MobileUmrahCostCards(props: MobileUmrahCostCardsProps) {
         <div className="rounded-xl p-2.5 bg-amber-50/70 ring-1 ring-amber-200/80 dark:bg-amber-950/20 dark:ring-amber-900/40 space-y-1 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 block truncate">🍽️ Food</span>
           <Input
+            id="mobile-umrah-food"
+            name="mobileFood"
+            aria-label="Food Cost"
             type="number"
             inputMode="decimal"
             value={food}

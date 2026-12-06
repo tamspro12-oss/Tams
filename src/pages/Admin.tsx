@@ -8,6 +8,7 @@ import { AdminSiteContentManager } from "@/components/admin/AdminSiteContentMana
 import { AdminSystemEmailManager } from "@/components/admin/AdminSystemEmailManager";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { SeoHead } from "@/components/SeoHead";
 
 type AdminTab = "users" | "blogs" | "site-content" | "system-email";
 
@@ -62,6 +63,11 @@ export default function Admin() {
 
   return (
     <div className="space-y-6">
+      <SeoHead
+        title="Admin Panel - TAMS Pro"
+        description="Super admin controls for TAMS Pro."
+        path="/app/admin"
+      />
       <div className="space-y-2">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-lg bg-primary/10">

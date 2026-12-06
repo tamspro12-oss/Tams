@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -34,6 +35,7 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  Settings,
 } from "lucide-react";
 
 interface SendStatementDialogProps {
@@ -55,6 +57,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
   initialCustomFrom,
   initialCustomTo,
 }) => {
+  const navigate = useNavigate();
   const { data: agency } = useAgency();
   const { getBrandingAsync } = useAgencyBranding();
   const queryClient = useQueryClient();
@@ -68,6 +71,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
   const [recipientEmail, setRecipientEmail] = useState<string>(party.email || "");
   const [busyAction, setBusyAction] = useState<"pdf" | "whatsapp" | "email" | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [needsGmailSetup, setNeedsGmailSetup] = useState(false);
   const wasOpenRef = useRef(false);
   const lastPartyIdRef = useRef<string | null>(null);
 
@@ -89,6 +93,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
       setRecipientEmail(party.email || "");
       setShowEmailForm(false);
       setSendError(null);
+      setNeedsGmailSetup(false);
       setBusyAction(null);
     }
   }, [open, initialCustomFrom, initialCustomTo, party.id, party.email]);
@@ -223,6 +228,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
 
   const handleSendEmail = async () => {
     if (!ensureValidStatement() || busyAction) return;
+    setNeedsGmailSetup(false);
 
     const cleanEmail = recipientEmail.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -243,6 +249,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
     if (!agency?.email || !smtpConfigured) {
       const msg =
         "Email sending is not set up yet. Add your Gmail App Password in Settings → Email Integration, or download PDF.";
+      setNeedsGmailSetup(true);
       setSendError(msg);
       toast.error(msg);
       return;
@@ -302,6 +309,9 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
           result.message,
           "Could not send the statement email. Please try again."
         );
+        if (result.notConnected) {
+          setNeedsGmailSetup(true);
+        }
         setSendError(friendly);
         toast.error(friendly);
         return;
@@ -434,6 +444,7 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
               <div className="flex flex-col sm:flex-row gap-2">
                 <Input
                   id="stmt-email-to"
+                  name="recipientEmail"
                   type="email"
                   value={recipientEmail}
                   onChange={(e) => {
@@ -463,9 +474,28 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
 
           {/* Send Action Failure Banner (stays open for retry) */}
           {sendError && statement.valid && (
-            <div className="rounded-md border border-red-200 bg-red-50/80 dark:bg-red-950/30 dark:border-red-900 p-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{sendError}</span>
+            <div className="rounded-md border border-red-200 bg-red-50/80 dark:bg-red-950/30 dark:border-red-900 p-2.5 text-xs text-red-700 dark:text-red-300 space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{sendError}</span>
+              </div>
+              {needsGmailSetup && (
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onOpenChange(false);
+                      navigate("/app/settings?tab=email");
+                    }}
+                    className="h-7 px-2.5 text-xs gap-1.5 font-semibold bg-background text-foreground"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Connect your Gmail in Settings</span>
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 

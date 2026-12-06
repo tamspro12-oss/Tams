@@ -26,6 +26,7 @@ import {
 } from "@/lib/authFlowState";
 import { broadcastEmailVerified } from "@/lib/emailVerificationSync";
 import { logAndFriendlyMessage } from "@/lib/friendlyError";
+import { SeoHead } from "@/components/SeoHead";
 
 type CallbackViewState =
   | "loading"
@@ -502,6 +503,11 @@ export default function AuthCallbackPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4">
+      <SeoHead
+        title="Account Verification - TAMS Pro"
+        description="Verify your TAMS Pro account."
+        path="/auth/callback"
+      />
       <Card className="w-full max-w-md shadow-2xl border-slate-700 bg-card/95 backdrop-blur-md rounded-2xl overflow-hidden">
         <CardContent className="pt-10 pb-8 px-6 text-center">
           {/* 1. LOADING STATE */}

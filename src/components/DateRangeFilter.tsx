@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Calendar, Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,6 +63,9 @@ export function DateRangeFilter({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const fromInputRef = useRef<HTMLInputElement>(null);
+  const toInputRef = useRef<HTMLInputElement>(null);
+  const baseId = useId();
 
   useEffect(() => {
     if (!open) {
@@ -158,13 +161,16 @@ export function DateRangeFilter({
   };
 
   const handleApplyCustom = () => {
-    if (!tempFrom) return;
-    const to = tempTo || tempFrom;
-    if (tempFrom > to) return;
+    const rawFrom = fromInputRef.current?.value || tempFrom;
+    const rawTo = toInputRef.current?.value || tempTo || rawFrom;
+    if (!rawFrom) return;
+    if (rawFrom !== tempFrom) setTempFrom(rawFrom);
+    if (rawTo !== tempTo) setTempTo(rawTo);
+    if (rawFrom > rawTo) return;
     handleUpdate({
       preset: "custom",
-      customFrom: tempFrom,
-      customTo: to,
+      customFrom: rawFrom,
+      customTo: rawTo,
     });
     setShowCustom(false);
     setOpen(false);
@@ -256,39 +262,45 @@ export function DateRangeFilter({
               <div className="space-y-2">
                 <div>
                   <label
-                    htmlFor="drf-from-date"
+                    htmlFor={`${baseId}-from`}
                     className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1"
                   >
                     From
                   </label>
                   <Input
-                    id="drf-from-date"
+                    ref={fromInputRef}
+                    id={`${baseId}-from`}
+                    name="customFrom"
                     type="date"
                     value={tempFrom}
-                    onChange={(e) => setTempFrom(e.target.value)}
+                    onChange={(e) => setTempFrom(e.currentTarget.value)}
+                    onInput={(e) => setTempFrom(e.currentTarget.value)}
                     className="h-8 text-xs px-2 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 dark:[color-scheme:dark]"
                   />
                 </div>
 
                 <div>
                   <label
-                    htmlFor="drf-to-date"
+                    htmlFor={`${baseId}-to`}
                     className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1"
                   >
                     To
                   </label>
                   <Input
-                    id="drf-to-date"
+                    ref={toInputRef}
+                    id={`${baseId}-to`}
+                    name="customTo"
                     type="date"
                     value={tempTo}
-                    onChange={(e) => setTempTo(e.target.value)}
+                    onChange={(e) => setTempTo(e.currentTarget.value)}
+                    onInput={(e) => setTempTo(e.currentTarget.value)}
                     className="h-8 text-xs px-2 bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 dark:[color-scheme:dark]"
                   />
                 </div>
               </div>
 
               {isRangeInvalid && (
-                <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
                   From date must be before To date
                 </p>
               )}

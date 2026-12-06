@@ -30,6 +30,7 @@ import { createRequestId, rpcWithPreSqlFallback, runBackgroundTask } from "@/lib
 import { runUiAtomicSave } from "@/lib/atomicSaveUi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
+import { SeoHead } from "@/components/SeoHead";
 
 type Priority = "low" | "medium" | "high" | "urgent";
 type Status = "pending" | "in-progress" | "completed" | "cancelled";
@@ -227,6 +228,11 @@ export default function QueryFormPage() {
       ref={formContainerRef}
       className="flex flex-col min-h-[calc(100dvh-3.5rem)] md:h-[calc(100dvh-4.25rem)] w-full max-w-4xl mx-auto overflow-y-auto md:overflow-hidden bg-background"
     >
+      <SeoHead
+        title={isEdit ? "Edit Client Query - TAMS Pro" : "New Client Query - TAMS Pro"}
+        description="Create or edit travel client query."
+        path="/app/leads-quotes/queries/new"
+      />
       {/* 1. Global Header Bar: ONLY Back arrow + Title on left, and X (close icon) on far right */}
       <div className="h-12 px-3 sm:px-6 border-b border-border/70 flex items-center justify-between shrink-0 bg-background/95 backdrop-blur z-20">
         <div className="flex items-center gap-2.5 min-w-0">

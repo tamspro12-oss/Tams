@@ -42,6 +42,8 @@ interface FilterBarProps {
   showStatusFilter?: boolean;
   searchPlaceholder?: string;
   className?: string;
+  hasExtraActiveFilters?: boolean;
+  onReset?: () => void;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -54,16 +56,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   showStatusFilter = true,
   searchPlaceholder = "Find booking (ticket, PNR, passport, pax, bill)...",
   className = "",
+  hasExtraActiveFilters = false,
+  onReset,
 }) => {
   const update = (patch: Partial<FilterState>) => {
     onChange({ ...filters, ...patch });
   };
 
   const handleReset = () => {
-    onChange(defaultFilterState);
+    if (onReset) {
+      onReset();
+    } else {
+      onChange(defaultFilterState);
+    }
   };
 
   const hasActiveFilters =
+    Boolean(hasExtraActiveFilters) ||
     filters.dateRange !== "this_month" ||
     (filters.partyId && filters.partyId !== "all") ||
     filters.entryType !== "all" ||
@@ -89,6 +98,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         <div className="relative flex-1 min-w-0 md:min-w-[200px]">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input
+            id="filterbar-search"
+            name="filterSearch"
+            aria-label={searchPlaceholder}
             value={filters.searchQuery}
             onChange={(e) => update({ searchQuery: e.target.value })}
             placeholder={searchPlaceholder}

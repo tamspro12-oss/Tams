@@ -247,6 +247,9 @@ export const PartyLedgerView: React.FC<PartyLedgerViewProps> = ({
         <div className="relative flex-1 min-w-[160px]">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
+            id="party-ledger-search"
+            name="referenceSearch"
+            aria-label="Search reference or remarks"
             value={referenceSearch}
             onChange={(e) => setReferenceSearch(e.target.value)}
             placeholder="Search reference or remarks..."

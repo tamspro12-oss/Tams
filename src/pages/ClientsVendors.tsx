@@ -779,6 +779,9 @@ export default function ClientsVendors() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
+                id="clients-vendors-party-search"
+                name="partySearchQuery"
+                aria-label="Search party by code, name, phone, email, city, or address"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onPaste={(e) => {
@@ -956,6 +959,9 @@ export default function ClientsVendors() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
+                id="clients-vendors-bank-search"
+                name="bankSearchQuery"
+                aria-label="Search banks by name, account title, account number, or branch"
                 value={bankSearchQuery}
                 onChange={(e) => setBankSearchQuery(e.target.value)}
                 onPaste={(e) => {

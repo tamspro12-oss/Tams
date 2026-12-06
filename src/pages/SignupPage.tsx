@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { getAuthCallbackUrl } from "@/lib/authRedirect";
 import { getResendCooldownRemaining, RESEND_COOLDOWN_SECONDS } from "@/lib/authFlowState";
 import { subscribeToEmailVerification } from "@/lib/emailVerificationSync";
 import { logAndFriendlyMessage } from "@/lib/friendlyError";
+import { useAuth } from "@/hooks/useAuth";
+import { resolvePostLoginRoute } from "@/lib/lastRouteStorage";
 
 const signupSchema = z.object({
   agencyName: z
@@ -38,7 +40,9 @@ const signupSchema = z.object({
 
 export default function SignupPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
+  const { user: authUser, loading: authLoading } = useAuth();
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -301,6 +305,10 @@ export default function SignupPage() {
       setResending(false);
     }
   };
+
+  if (!authLoading && authUser && !loading && !awaitingVerificationEmail) {
+    return <Navigate to={resolvePostLoginRoute(location.state, authUser.id)} replace />;
+  }
 
   if (awaitingVerificationEmail) {
     return (
