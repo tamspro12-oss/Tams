@@ -35,8 +35,9 @@ import { useAgencyBranding } from "@/hooks/useAgencyBranding";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
 import { toFriendlyMessage } from "@/lib/friendlyError";
 import { protectPdfBytesWithPassword } from "@/lib/pdfPasswordProtect";
+import { buildShareMessage } from "@/lib/shareMessageBuilder";
+import { getShareMessageTemplates } from "@/lib/shareMessageTemplates";
 import {
-  buildWhatsAppDocumentMessage,
   executeFreeWhatsAppShare,
   isMobileWhatsAppShareDevice,
   logWhatsAppShareAudit,
@@ -57,13 +58,17 @@ export interface WhatsAppAttachmentSpec {
 export interface DocumentWhatsAppPayload {
   documentLabel: string;
   documentType: WhatsAppDocumentType;
+  documentTypeLabel?: string | null;
   documentNumber?: string | null;
   defaultPhone?: string | null;
   recipientName?: string | null;
   amount?: number | null;
   currency?: string;
+  voucherDirection?: "received" | "paid";
+  linkedInvoiceNumber?: string | null;
+  periodLabel?: string | null;
+  closingBalance?: number | null;
   defaultMessage?: string;
-  extraMessageLine?: string | null;
   attachments: WhatsAppAttachmentSpec[];
   onSharedSuccess?: () => void;
 }
@@ -92,6 +97,8 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
 
   const [phoneInput, setPhoneInput] = useState("");
   const [message, setMessage] = useState("");
+  const [isMessageManuallyEdited, setIsMessageManuallyEdited] = useState(false);
+  const [resolvedAgencyName, setResolvedAgencyName] = useState(branding.agencyName);
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
   const [protectWithPassword, setProtectWithPassword] = useState(false);
   const [pdfPassword, setPdfPassword] = useState("");
@@ -100,12 +107,36 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [desktopResult, setDesktopResult] = useState<DesktopShareState | null>(null);
 
+  const templates = useMemo(() => getShareMessageTemplates("en"), []);
   const attachments = useMemo(() => payload?.attachments || [], [payload]);
   const selectedAttachments = useMemo(
     () => attachments.filter((a) => Boolean(checkedMap[a.key])),
     [attachments, checkedMap]
   );
+  const selectedAttachmentKeys = useMemo(
+    () => selectedAttachments.map((a) => a.key),
+    [selectedAttachments]
+  );
   const nothingSelected = attachments.length > 0 && selectedAttachments.length === 0;
+
+  const generatedMessage = useMemo(() => {
+    if (!payload) return "";
+    if (payload.defaultMessage) return payload.defaultMessage;
+    return buildShareMessage({
+      documentType: payload.documentType,
+      documentTypeLabel: payload.documentTypeLabel,
+      documentNumber: payload.documentNumber,
+      recipientName: payload.recipientName,
+      agencyName: resolvedAgencyName,
+      amount: payload.amount,
+      currency: payload.currency,
+      selectedAttachmentKeys,
+      voucherDirection: payload.voucherDirection,
+      linkedInvoiceNumber: payload.linkedInvoiceNumber,
+      periodLabel: payload.periodLabel,
+      closingBalance: payload.closingBalance,
+    });
+  }, [payload, selectedAttachmentKeys, resolvedAgencyName]);
 
   const phoneCheck = useMemo(() => {
     if (!phoneInput.trim()) return null;
@@ -119,6 +150,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
       setShowPassword(false);
       setDesktopResult(null);
       setFormError(null);
+      setIsMessageManuallyEdited(false);
       return;
     }
 
@@ -129,25 +161,34 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
 
     setCheckedMap(initialChecks);
     setPhoneInput((payload.defaultPhone || "").trim());
-    setMessage(
-      payload.defaultMessage ||
-        buildWhatsAppDocumentMessage({
-          agencyName: branding.agencyName,
-          recipientName: payload.recipientName,
-          documentType: payload.documentLabel,
-          documentNumber: payload.documentNumber,
-          amount: payload.amount,
-          currency: payload.currency,
-          extraLine: payload.extraMessageLine,
-        })
-    );
+    setIsMessageManuallyEdited(false);
+    setResolvedAgencyName(branding.agencyName);
     setProtectWithPassword(false);
     setPdfPassword("");
     setShowPassword(false);
     setDesktopResult(null);
     setFormError(null);
     setSending(false);
-  }, [payload, branding.agencyName]);
+
+    let active = true;
+    void getBrandingAsync()
+      .then((latest) => {
+        if (active && latest?.agencyName) {
+          setResolvedAgencyName(latest.agencyName);
+        }
+      })
+      .catch(() => {
+        // fallback to already loaded branding
+      });
+    return () => {
+      active = false;
+    };
+  }, [payload, branding.agencyName, getBrandingAsync]);
+
+  useEffect(() => {
+    if (!payload || isMessageManuallyEdited) return;
+    setMessage(generatedMessage);
+  }, [payload, generatedMessage, isMessageManuallyEdited]);
 
   const handleClose = () => {
     if (sending) return;
@@ -164,7 +205,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
     setFormError(null);
 
     if (nothingSelected) {
-      const msg = "Select at least one attachment";
+      const msg = templates.ui.selectAtLeastOnePdf;
       setFormError(msg);
       toast.error(msg);
       return;
@@ -421,7 +462,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                   </div>
                   {nothingSelected && (
                     <p className="text-[11px] font-medium text-destructive">
-                      Select at least one attachment
+                      {templates.ui.selectAtLeastOnePdf}
                     </p>
                   )}
                 </div>
@@ -461,15 +502,33 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
 
                 {/* 3. Message */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="doc-whatsapp-message" className="text-xs font-semibold">
-                    Message
-                  </Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="doc-whatsapp-message" className="text-xs font-semibold">
+                      Message
+                    </Label>
+                    {isMessageManuallyEdited && (
+                      <button
+                        type="button"
+                        data-nav-skip="true"
+                        onClick={() => {
+                          setIsMessageManuallyEdited(false);
+                          setMessage(generatedMessage);
+                        }}
+                        className="text-[11px] font-medium text-teal-600 hover:text-teal-700 hover:underline cursor-pointer"
+                      >
+                        {templates.ui.resetMessage}
+                      </button>
+                    )}
+                  </div>
                   <Textarea
                     id="doc-whatsapp-message"
                     name="whatsappMessage"
-                    rows={4}
+                    rows={5}
                     value={message}
-                    onChange={(e) => setMessage(e.target.value)}
+                    onChange={(e) => {
+                      setMessage(e.target.value);
+                      setIsMessageManuallyEdited(true);
+                    }}
                     className="text-xs leading-relaxed resize-y"
                     disabled={sending}
                   />

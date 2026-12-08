@@ -306,8 +306,9 @@ export function PartyLedgerAndStatement({
       documentLabel: `Party Statement — ${partyName}`,
       documentType: "statement",
       documentNumber: partyName,
+      periodLabel: "Selected Period",
+      closingBalance: summary.balance,
       recipientName: partyName,
-      amount: summary.balance,
       attachments: [
         {
           key: "party_statement_pdf",

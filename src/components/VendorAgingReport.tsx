@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { 
-  DropdownMenu, 
-  DropdownMenuContent, 
-  DropdownMenuItem, 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
-  DropdownMenuSeparator 
+  DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
 import { FileText, FileSpreadsheet, Download, ChevronDown, MessageCircle } from "lucide-react";
 import { useVendors, useClients } from "@/hooks/useStorage";
@@ -53,7 +53,7 @@ export function VendorAgingReport() {
 
     return vendors.map(vendor => {
       const vendorClients = clients.filter(c => c.vendor_id === vendor.id);
-      
+
       const buckets = {
         "0-7": 0,
         "8-15": 0,
@@ -266,7 +266,7 @@ export function VendorAgingReport() {
 
     // Create workbook with two sheets
     const wb = XLSX.utils.book_new();
-    
+
     const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
     XLSX.utils.book_append_sheet(wb, summarySheet, "Summary");
 
@@ -279,59 +279,60 @@ export function VendorAgingReport() {
 
   return (
     <>
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-2">
-          <Download className="w-4 h-4" />
-          Aging Report
-          <ChevronDown className="w-3 h-3" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={exportPDF}>
-          <FileText className="w-4 h-4 mr-2" />
-          Download PDF
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            const dateTag = format(new Date(), "yyyyMMdd");
-            openWhatsAppShare({
-              documentLabel: "Vendor Aging Report",
-              documentType: "report",
-              documentNumber: dateTag,
-              attachments: [
-                {
-                  key: "vendor_aging_pdf",
-                  label: "Vendor Aging Report PDF",
-                  fileName: buildCleanDocumentFilename("Vendor-Aging-Report", dateTag),
-                  defaultChecked: true,
-                  buildPdfBytes: async () => {
-                    const doc = await buildAgingPdfDoc();
-                    return jsPdfDocToUint8Array(doc);
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" className="gap-2">
+            <Download className="w-4 h-4" />
+            Aging Report
+            <ChevronDown className="w-3 h-3" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={exportPDF}>
+            <FileText className="w-4 h-4 mr-2" />
+            Download PDF
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              const dateTag = format(new Date(), "yyyyMMdd");
+              openWhatsAppShare({
+                documentLabel: "Vendor Aging Report",
+                documentType: "report",
+                documentNumber: dateTag,
+                periodLabel: format(new Date(), "dd MMM yyyy"),
+                attachments: [
+                  {
+                    key: "vendor_aging_pdf",
+                    label: "Vendor Aging Report PDF",
+                    fileName: buildCleanDocumentFilename("Vendor-Aging-Report", dateTag),
+                    defaultChecked: true,
+                    buildPdfBytes: async () => {
+                      const doc = await buildAgingPdfDoc();
+                      return jsPdfDocToUint8Array(doc);
+                    },
                   },
-                },
-              ],
-            });
-          }}
-        >
-          <MessageCircle className="w-4 h-4 mr-2 text-emerald-600" />
-          Send via WhatsApp
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={exportExcel}>
-          <FileSpreadsheet className="w-4 h-4 mr-2" />
-          Download Excel
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <div className="px-2 py-1.5 text-xs text-muted-foreground">
-          {agingData.length} vendors • ₨ {grandTotals.totalOutstanding.toLocaleString()} outstanding
-        </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+                ],
+              });
+            }}
+          >
+            <MessageCircle className="w-4 h-4 mr-2 text-emerald-600" />
+            Send via WhatsApp
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={exportExcel}>
+            <FileSpreadsheet className="w-4 h-4 mr-2" />
+            Download Excel
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            {agingData.length} vendors • ₨ {grandTotals.totalOutstanding.toLocaleString()} outstanding
+          </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-    <ShareWhatsAppDialog
-      payload={whatsappPayload}
-      onClose={closeWhatsAppShare}
-    />
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </>
   );
 }

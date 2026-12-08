@@ -297,7 +297,6 @@ export default function Quotations() {
 
   const handleWhatsApp = (q: Quotation) => {
     const qNo = q.quotation_number || "Quotation";
-    const serviceLabel = `${getServiceDisplayLabel(q.service_type)}${q.title ? ` — ${q.title}` : ""}`;
     openWhatsAppShare({
       documentLabel: `Quotation ${qNo} — ${q.client_name}`,
       documentType: "quotation",
@@ -306,7 +305,6 @@ export default function Quotations() {
       recipientName: q.client_name,
       amount: Number(q.total) || 0,
       currency: q.currency || "PKR",
-      extraMessageLine: `Service: ${serviceLabel}`,
       attachments: [
         {
           key: "quotation_pdf",

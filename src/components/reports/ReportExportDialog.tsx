@@ -925,9 +925,9 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
       documentLabel: reportTitleName,
       documentType: reportTab === "account-statement" ? "statement" : "report",
       documentNumber: `${reportTitleName} (${periodText})`,
+      periodLabel: periodText,
       defaultPhone: singlePartyObj?.whatsapp || singlePartyObj?.phone || "",
       recipientName: singlePartyObj?.name || undefined,
-      extraMessageLine: `Period: ${periodText}`,
       attachments: [
         {
           key: "report_pdf",

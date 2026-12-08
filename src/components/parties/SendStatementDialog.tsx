@@ -21,7 +21,6 @@ import { logAndFriendlyMessage, toFriendlyMessage } from "@/lib/friendlyError";
 import type { AgencyInfo, StatementRow } from "@/lib/reportPdfGenerator";
 import {
   buildPartyStatement,
-  buildStatementWhatsAppText,
   formatDrCrAmount,
   type PartyLedgerPartyInput,
   type PartyLedgerResult,
@@ -200,7 +199,6 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
 
   const handleSendWhatsApp = () => {
     if (!ensureValidStatement() || busyAction) return;
-    const defaultMessage = buildStatementWhatsAppText(statement, branding.agencyName || agency?.name);
     const dateTag =
       statement.period.fromDate && statement.period.toDate
         ? `${statement.period.fromDate}-to-${statement.period.toDate}`
@@ -209,9 +207,10 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
       documentLabel: `Account Statement — ${party.name}`,
       documentType: "statement",
       documentNumber: `${party.name} (${statement.period.summaryText})`,
+      periodLabel: statement.period.summaryText,
+      closingBalance: statement.closingBalance,
       defaultPhone: party.whatsapp || party.phone || "",
       recipientName: party.name,
-      defaultMessage,
       attachments: [
         {
           key: "statement_pdf",

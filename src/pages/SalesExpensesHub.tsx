@@ -747,7 +747,6 @@ export default function SalesExpensesHub() {
       defaultPhone: inv.party?.whatsapp || inv.party?.phone || inv.phone || "",
       recipientName: cName,
       amount: Number(inv.client_amount) || 0,
-      extraMessageLine: inv.pnr ? `PNR: ${inv.pnr}` : undefined,
       attachments,
     });
   };
@@ -764,6 +763,7 @@ export default function SalesExpensesHub() {
       documentLabel: `${voucherLabel} (${rNo})`,
       documentType: "refund",
       documentNumber: rNo,
+      linkedInvoiceNumber: getRefundInvoiceNo(r) || undefined,
       defaultPhone:
         fallbackPhone ||
         linkedInv?.party?.whatsapp ||
@@ -1494,6 +1494,7 @@ export default function SalesExpensesHub() {
                     documentLabel: `${voucherLabel} (${vNo})`,
                     documentType: "voucher",
                     documentNumber: vNo,
+                    voucherDirection: isRec ? "received" : "paid",
                     defaultPhone: v.party?.whatsapp || v.party?.phone || "",
                     recipientName: pName,
                     amount: Number(v.amount) || 0,
@@ -2050,7 +2051,7 @@ export default function SalesExpensesHub() {
                     documentLabel: `Expense Voucher (${expNo})`,
                     documentType: "expense",
                     documentNumber: expNo,
-                    recipientName: e.expense_type || e.category || "Expense",
+                    recipientName: e.party?.name || e.vendor_name || undefined,
                     amount: Number(e.amount) || 0,
                     attachments: [
                       {
@@ -2496,6 +2497,7 @@ export default function SalesExpensesHub() {
                   documentLabel: `Refunds & Voids Register (${dateLabel})`,
                   documentType: "report",
                   documentNumber: `Refunds-${dateLabel}`,
+                  periodLabel: dateLabel,
                   attachments: [
                     {
                       key: "refund_register_pdf",

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildShareMessage } from "@/lib/shareMessageBuilder";
 
 export type WhatsAppDocumentType =
   | "invoice"
@@ -130,14 +131,6 @@ export function buildCleanDocumentFilename(
   return `${base}.pdf`;
 }
 
-function sanitizeAgencyLabel(agencyName?: string | null): string {
-  const trimmed = typeof agencyName === "string" ? agencyName.trim() : "";
-  if (!trimmed || /^tams\s*pro(\s+travel\s+agency)?$/i.test(trimmed)) {
-    return "our travel agency";
-  }
-  return trimmed.replace(UUID_REGEX, "").trim() || "our travel agency";
-}
-
 export interface BuildWhatsAppMessageParams {
   agencyName?: string | null;
   recipientName?: string | null;
@@ -145,12 +138,10 @@ export interface BuildWhatsAppMessageParams {
   documentNumber?: string | null;
   amount?: number | null;
   currency?: string;
-  extraLine?: string | null;
 }
 
 /**
- * Builds a clean, editable WhatsApp message using Settings > Branding agency name
- * without exposing internal IDs or hardcoded "TAMS Pro Travel Agency".
+ * Convenience wrapper delegating to buildShareMessage so all WhatsApp wording stays unified.
  */
 export function buildWhatsAppDocumentMessage({
   agencyName,
@@ -159,34 +150,30 @@ export function buildWhatsAppDocumentMessage({
   documentNumber,
   amount,
   currency = "PKR",
-  extraLine,
 }: BuildWhatsAppMessageParams): string {
-  const safeAgency = sanitizeAgencyLabel(agencyName);
-  const cleanRecipient = (recipientName || "").replace(UUID_REGEX, "").trim();
-  const cleanDocNumber = (documentNumber || "").replace(UUID_REGEX, "").trim();
-  const cleanExtra = (extraLine || "").replace(UUID_REGEX, "").trim();
+  const lower = (documentType || "").toLowerCase();
+  const mappedType: WhatsAppDocumentType =
+    lower === "invoice" ||
+    lower === "booking" ||
+    lower === "voucher" ||
+    lower === "refund" ||
+    lower === "expense" ||
+    lower === "quotation" ||
+    lower === "statement" ||
+    lower === "ledger" ||
+    lower === "report"
+      ? (lower as WhatsAppDocumentType)
+      : "umrah_quote";
 
-  const greeting = cleanRecipient ? `Dear ${cleanRecipient},` : "Assalam-o-Alaikum,";
-  const docLabel = cleanDocNumber
-    ? `${documentType} (${cleanDocNumber})`
-    : documentType;
-
-  const lines: string[] = [
-    greeting,
-    "",
-    `Please find attached your ${docLabel} from ${safeAgency}.`,
-  ];
-
-  if (typeof amount === "number" && Number.isFinite(amount) && amount > 0) {
-    lines.push(`Amount: ${currency} ${Math.round(amount).toLocaleString("en-PK")}`);
-  }
-
-  if (cleanExtra) {
-    lines.push(cleanExtra);
-  }
-
-  lines.push("", "Regards,", safeAgency);
-  return lines.join("\n");
+  return buildShareMessage({
+    documentType: mappedType,
+    documentTypeLabel: mappedType === "umrah_quote" ? documentType : undefined,
+    documentNumber,
+    recipientName,
+    agencyName,
+    amount,
+    currency,
+  });
 }
 
 export function buildWaMeUrl(normalizedPhone: string, message: string): string {

@@ -405,7 +405,6 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                         defaultPhone: invoice?.party?.whatsapp || invoice?.party?.phone || invoice?.phone || "",
                         recipientName: displayClientName,
                         amount: total,
-                        extraMessageLine: invoice.pnr ? `PNR: ${invoice.pnr}` : undefined,
                         attachments,
                       });
                     }}

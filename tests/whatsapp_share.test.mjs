@@ -25,6 +25,11 @@ const {
 } = await import("../src/lib/pdfPasswordProtect.ts");
 
 const {
+  buildShareMessage,
+  sanitizeBrandingAgencyName,
+} = await import("../src/lib/shareMessageBuilder.ts");
+
+const {
   buildBookingInvoicePdfDoc,
   buildBookingPdfDataFromInvoice,
 } = await import("../src/lib/pdf/bookingInvoicePdf.ts");
@@ -94,7 +99,8 @@ test("2. Clean PDF filenames & branding message never expose UUIDs or hardcoded 
     documentNumber: "CRV-00000001",
   });
   assert.equal(/TAMS Pro Travel Agency/i.test(fallbackMsg), false);
-  assert.match(fallbackMsg, /our travel agency/i);
+  assert.equal(/\bTams\b/i.test(fallbackMsg), false);
+  assert.match(fallbackMsg, /Travel Agency/i);
 });
 
 test("3. Real AES-256 PDF encryption protects generated Invoice PDF in browser memory", async () => {
@@ -381,6 +387,162 @@ test("8. Additive SQL migration enforces agency RLS and stores metadata only", (
   assert.match(dialogSrc, /Download again/);
   assert.match(dialogSrc, /Open WhatsApp again/);
   assert.match(dialogSrc, /PDF downloaded, WhatsApp opened/);
+  assert.match(dialogSrc, /buildShareMessage/);
+  assert.match(dialogSrc, /isMessageManuallyEdited/);
+  assert.match(dialogSrc, /templates\.ui\.resetMessage/);
+  assert.match(dialogSrc, /templates\.ui\.selectAtLeastOnePdf/);
+  assert.match(dialogSrc, /getBrandingAsync\(\)/);
+});
+
+test("10. Dynamic shareMessageBuilder follows exact attachment, amount, branding, and no-duplication rules", () => {
+  // 1) Invoice PDF only
+  const invOnly = buildShareMessage({
+    documentType: "invoice",
+    documentNumber: "INV-A00001-00000005",
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+    amount: 20000,
+    selectedAttachmentKeys: ["invoice_pdf"],
+  });
+  assert.equal(
+    invOnly,
+    "Dear Ahmed Khan,\n\nPlease find attached your Invoice INV-A00001-00000005.\n\nAmount: PKR 20,000\n\nRegards,\nAl-Haramain Travels"
+  );
+
+  // 2) Booking PDF only -> NO amount line
+  const bkgOnly = buildShareMessage({
+    documentType: "invoice",
+    documentNumber: "INV-A00001-00000005",
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+    amount: 20000,
+    selectedAttachmentKeys: ["booking_pdf"],
+  });
+  assert.equal(
+    bkgOnly,
+    "Dear Ahmed Khan,\n\nPlease find attached your Booking INV-A00001-00000005.\n\nRegards,\nAl-Haramain Travels"
+  );
+  assert.equal(/Amount:/i.test(bkgOnly), false);
+
+  // 3) Both Invoice + Booking ticked
+  const bothMsg = buildShareMessage({
+    documentType: "invoice",
+    documentNumber: "INV-A00001-00000005",
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+    amount: 20000,
+    selectedAttachmentKeys: ["invoice_pdf", "booking_pdf"],
+  });
+  assert.equal(
+    bothMsg,
+    "Dear Ahmed Khan,\n\nPlease find attached your Invoice and Booking INV-A00001-00000005.\n\nAmount: PKR 20,000\n\nRegards,\nAl-Haramain Travels"
+  );
+  assert.equal((bothMsg.match(/INV-A00001-00000005/g) || []).length, 1);
+
+  // 4) Receipt Voucher (CRV) & Payment Voucher (CPV)
+  const crvMsg = buildShareMessage({
+    documentType: "voucher",
+    documentNumber: "CRV-00000008",
+    voucherDirection: "received",
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+    amount: 15000,
+  });
+  assert.match(crvMsg, /Please find attached your Receipt Voucher CRV-00000008\./);
+  assert.match(crvMsg, /Amount: PKR 15,000/);
+
+  const cpvMsg = buildShareMessage({
+    documentType: "voucher",
+    documentNumber: "CPV-00000004",
+    voucherDirection: "paid",
+    recipientName: "PIA",
+    agencyName: "Al-Haramain Travels",
+    amount: 12000,
+  });
+  assert.match(cpvMsg, /Please find attached your Payment Voucher CPV-00000004\./);
+  assert.match(cpvMsg, /Amount: PKR 12,000/);
+
+  // 5) Expense Voucher (with and without party)
+  const expNoParty = buildShareMessage({
+    documentType: "expense",
+    documentNumber: "EXP-000012",
+    agencyName: "Al-Haramain Travels",
+    amount: 5000,
+  });
+  assert.ok(expNoParty.startsWith("Hello,\n\nPlease find attached the Expense Voucher EXP-000012."));
+  assert.match(expNoParty, /Amount: PKR 5,000/);
+
+  const expWithParty = buildShareMessage({
+    documentType: "expense",
+    documentNumber: "EXP-000012",
+    recipientName: "Office Landlord",
+    agencyName: "Al-Haramain Travels",
+    amount: 5000,
+  });
+  assert.ok(expWithParty.startsWith("Dear Office Landlord,"));
+
+  // 6) Refund / Void
+  const refundMsg = buildShareMessage({
+    documentType: "refund",
+    documentNumber: "RF-00000001",
+    linkedInvoiceNumber: "INV-A00001-00000008",
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+    amount: 48000,
+  });
+  assert.match(
+    refundMsg,
+    /Please find attached your Refund RF-00000001 against Invoice INV-A00001-00000008\./
+  );
+  assert.match(refundMsg, /Refund Amount: PKR 48,000/);
+
+  // 7) Quotation
+  const quoteMsg = buildShareMessage({
+    documentType: "quotation",
+    documentNumber: "QT-0001",
+    recipientName: "Bilal",
+    agencyName: "Al-Haramain Travels",
+    amount: 125000,
+  });
+  assert.match(quoteMsg, /Please find attached your Quotation QT-0001\./);
+  assert.match(quoteMsg, /Quoted Amount: PKR 125,000/);
+
+  // 8) Statement / Ledger / Report
+  const stmtWithBal = buildShareMessage({
+    documentType: "statement",
+    periodLabel: "01 Dec 2026 to 08 Dec 2026",
+    closingBalance: 35000,
+    recipientName: "Ahmed Khan",
+    agencyName: "Al-Haramain Travels",
+  });
+  assert.match(
+    stmtWithBal,
+    /Please find attached your Account Statement for 01 Dec 2026 to 08 Dec 2026\./
+  );
+  assert.match(stmtWithBal, /Closing Balance: PKR 35,000/);
+
+  const stmtNoBal = buildShareMessage({
+    documentType: "ledger",
+    periodLabel: "Dec 2026",
+    agencyName: "Al-Haramain Travels",
+  });
+  assert.equal(/Closing Balance:/i.test(stmtNoBal), false);
+
+  // 9) Placeholder agency names ("Tams", "TAMS Pro") & emails/UUIDs stripped
+  assert.equal(sanitizeBrandingAgencyName("Tams"), "Travel Agency");
+  assert.equal(sanitizeBrandingAgencyName("TAMS Pro"), "Travel Agency");
+  assert.equal(sanitizeBrandingAgencyName("Al-Haramain Travels"), "Al-Haramain Travels");
+  const stripped = buildShareMessage({
+    documentType: "invoice",
+    documentNumber: "INV-100 123e4567-e89b-12d3-a456-426614174000",
+    recipientName: "Ahmed ahmed@example.com",
+    agencyName: "Tams",
+    amount: 1000,
+    selectedAttachmentKeys: ["invoice_pdf"],
+  });
+  assert.equal(/ahmed@example\.com/i.test(stripped), false);
+  assert.equal(/123e4567/i.test(stripped), false);
+  assert.equal(/\bTams\b/i.test(stripped), false);
 });
 
 test("9. WhatsApp share is wired across SalesExpensesHub, QuickView dialogs, Quotations, Reports, Statements, Ledgers, and Umrah Calculator", () => {

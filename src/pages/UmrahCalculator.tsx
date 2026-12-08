@@ -612,9 +612,9 @@ export default function UmrahCalculator() {
     openWhatsAppShare({
       documentLabel: "Umrah Package Quotation",
       documentType: "umrah_quote",
+      documentTypeLabel: "Umrah Quotation",
       documentNumber: `${result.nights}-Nights-${result.totalPassengers}-Pax`,
       amount: Math.round(result.finalTotal),
-      extraMessageLine: `Per Person: PKR ${Math.round(result.perPerson).toLocaleString("en-PK")}`,
       attachments: [
         {
           key: "umrah_pdf",

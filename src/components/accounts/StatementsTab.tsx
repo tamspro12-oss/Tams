@@ -358,9 +358,10 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
                     documentLabel: scopeMetadata.title,
                     documentType: "statement",
                     documentNumber: `${dateRange.start || "All"}-to-${dateRange.end || "All"}`,
+                    periodLabel: `${dateRange.start || "All"} to ${dateRange.end || "All"}`,
+                    closingBalance: totals.closing,
                     defaultPhone: selectedPartyObj?.whatsapp || selectedPartyObj?.phone || "",
                     recipientName: selectedPartyObj?.name || undefined,
-                    extraMessageLine: `Period: ${dateRange.start || "All"} to ${dateRange.end || "All"}`,
                     attachments: [
                       {
                         key: "statement_pdf",

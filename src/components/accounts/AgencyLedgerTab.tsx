@@ -485,7 +485,7 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
                     documentLabel: "Agency Financial Ledger",
                     documentType: "ledger",
                     documentNumber: `${dateRange.start || "All"}-to-${dateRange.end || "All"}`,
-                    extraMessageLine: `Period: ${dateRange.start || "All"} to ${dateRange.end || "All"}`,
+                    periodLabel: `${dateRange.start || "All"} to ${dateRange.end || "All"}`,
                     attachments: [
                       {
                         key: "ledger_pdf",

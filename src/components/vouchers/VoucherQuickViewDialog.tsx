@@ -189,6 +189,7 @@ export const VoucherQuickViewDialog: React.FC<VoucherQuickViewDialogProps> = ({
                         documentLabel: `${voucherLabel} (${vNo})`,
                         documentType: "voucher",
                         documentNumber: vNo,
+                        voucherDirection: isReceived ? "received" : "paid",
                         defaultPhone: voucher?.party?.whatsapp || voucher?.party?.phone || "",
                         recipientName: displayPartyName,
                         amount: Number(voucher.amount) || 0,
