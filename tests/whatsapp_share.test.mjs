@@ -391,6 +391,10 @@ test("8. Additive SQL migration enforces agency RLS and stores metadata only", (
   assert.match(dialogSrc, /isMessageManuallyEdited/);
   assert.match(dialogSrc, /templates\.ui\.resetMessage/);
   assert.match(dialogSrc, /templates\.ui\.selectAtLeastOnePdf/);
+  assert.match(dialogSrc, /templates\.ui\.howItWorksDesktop/);
+  assert.match(dialogSrc, /templates\.ui\.howItWorksDesktopTip/);
+  assert.match(dialogSrc, /templates\.ui\.howItWorksMobile/);
+  assert.match(dialogSrc, /isMobileDevice/);
   assert.match(dialogSrc, /getBrandingAsync\(\)/);
 });
 

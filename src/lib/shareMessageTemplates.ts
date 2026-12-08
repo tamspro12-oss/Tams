@@ -29,6 +29,9 @@ export interface ShareMessageTemplateSet {
   ui: {
     selectAtLeastOnePdf: string;
     resetMessage: string;
+    howItWorksDesktop: string;
+    howItWorksDesktopTip: string;
+    howItWorksMobile: string;
   };
 }
 
@@ -94,6 +97,12 @@ export const SHARE_MESSAGE_TEMPLATES: Record<ShareMessageLocale, ShareMessageTem
     ui: {
       selectAtLeastOnePdf: "Select at least one PDF",
       resetMessage: "Reset message",
+      howItWorksDesktop:
+        "How it works: When you click Send, your PDFs download and WhatsApp Web opens in a new tab. Drag the downloaded PDF(s) into the chat, or click the attach (paperclip) button and choose them, then press Send.",
+      howItWorksDesktopTip:
+        "Tip: In Chrome, drag the file from the downloads icon at the top right of the browser, or from your Downloads folder.",
+      howItWorksMobile:
+        "How it works: When you click Send, choose WhatsApp from the share sheet. The PDF(s) attach automatically.",
     },
   },
 };

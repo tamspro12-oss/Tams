@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Info,
   Loader2,
   Lock,
   MessageCircle,
@@ -108,6 +109,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
   const [desktopResult, setDesktopResult] = useState<DesktopShareState | null>(null);
 
   const templates = useMemo(() => getShareMessageTemplates("en"), []);
+  const isMobileDevice = useMemo(() => isMobileWhatsAppShareDevice(), []);
   const attachments = useMemo(() => payload?.attachments || [], [payload]);
   const selectedAttachments = useMemo(
     () => attachments.filter((a) => Boolean(checkedMap[a.key])),
@@ -430,7 +432,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                 </DialogFooter>
               </div>
             ) : (
-              <form onSubmit={handleSend} className="space-y-3.5 text-xs pt-1">
+              <form onSubmit={handleSend} className="space-y-3 text-xs pt-1">
                 {/* 1. Attachments */}
                 <div className="p-2.5 rounded-lg bg-muted/40 border space-y-2">
                   <span className="block text-muted-foreground font-medium">
@@ -465,6 +467,23 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                       {templates.ui.selectAtLeastOnePdf}
                     </p>
                   )}
+                </div>
+
+                {/* First-screen how-it-works box (device-specific) */}
+                <div className="p-2.5 rounded-lg border border-teal-200/80 dark:border-teal-800/70 bg-teal-50/70 dark:bg-teal-950/30 text-teal-900 dark:text-teal-100 text-[11px] leading-snug flex items-start gap-2">
+                  <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p>
+                      {isMobileDevice
+                        ? templates.ui.howItWorksMobile
+                        : templates.ui.howItWorksDesktop}
+                    </p>
+                    {!isMobileDevice && (
+                      <p className="text-teal-800/90 dark:text-teal-200/90">
+                        {templates.ui.howItWorksDesktopTip}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* 2. Phone number */}
@@ -523,7 +542,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                   <Textarea
                     id="doc-whatsapp-message"
                     name="whatsappMessage"
-                    rows={5}
+                    rows={4}
                     value={message}
                     onChange={(e) => {
                       setMessage(e.target.value);
