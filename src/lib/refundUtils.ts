@@ -55,6 +55,62 @@ export function isVendorRefundReceived(r: any): boolean {
   return getRefundVendorAmount(r) > 0 && !isVendorRefundPending(r);
 }
 
+export function normalizeInvoiceKey(val?: string | null): string {
+  return String(val || "").trim().toUpperCase();
+}
+
+export function extractRefundInvoiceRef(r: any): string {
+  if (!r) return "";
+  if (r.invoice_no && String(r.invoice_no).trim()) {
+    return String(r.invoice_no).trim();
+  }
+  if (r.invoice_search && String(r.invoice_search).trim()) {
+    return String(r.invoice_search).trim();
+  }
+  const match = String(r.notes || "").match(/Ref Invoice:\s*([^|]+)/i);
+  if (match && match[1]) {
+    return match[1].trim();
+  }
+  return "";
+}
+
+/**
+ * Links every non-deleted refund to its booking invoice by exact booking_id,
+ * or by normalized invoice_no fallback when booking_id is null (legacy refunds).
+ */
+export function indexRefundsByInvoice(
+  invoices: any[] = [],
+  refunds: any[] = []
+): Map<string, any[]> {
+  const map = new Map<string, any[]>();
+  const idByInvoiceNo = new Map<string, string>();
+
+  for (const inv of invoices || []) {
+    if (!inv?.id) continue;
+    const key = normalizeInvoiceKey(inv.invoice_no || inv.invoice_number);
+    if (key && !idByInvoiceNo.has(key)) {
+      idByInvoiceNo.set(key, String(inv.id));
+    }
+  }
+
+  for (const r of refunds || []) {
+    if (!r || isRefundDeleted(r)) continue;
+    let targetId = r.booking_id ? String(r.booking_id) : "";
+    if (!targetId) {
+      const refKey = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+      if (refKey) {
+        targetId = idByInvoiceNo.get(refKey) || "";
+      }
+    }
+    if (!targetId) continue;
+    const list = map.get(targetId) || [];
+    list.push(r);
+    map.set(targetId, list);
+  }
+
+  return map;
+}
+
 export function computeBookingRefundSummary(
   booking: any,
   refunds: any[] = [],
@@ -66,13 +122,14 @@ export function computeBookingRefundSummary(
   const isVoidFlag = booking?.is_void === true;
 
   const alreadyReversed = (refunds || [])
-    .filter(
-      (r) =>
-        r &&
-        !isRefundDeleted(r) &&
-        r.booking_id === booking?.id &&
-        (!excludeRefundId || r.id !== excludeRefundId)
-    )
+    .filter((r) => {
+      if (!r || isRefundDeleted(r)) return false;
+      if (excludeRefundId && r.id === excludeRefundId) return false;
+      if (r.booking_id && booking?.id) return r.booking_id === booking.id;
+      const invKey = normalizeInvoiceKey(booking?.invoice_no || booking?.invoice_number);
+      const refKey = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+      return Boolean(invKey && refKey && invKey === refKey);
+    })
     .reduce(
       (sum, r) => sum + getRefundClientAmount(r) + getRefundServiceCharge(r),
       0
@@ -178,6 +235,23 @@ export function validateRefundAgainstBooking(params: {
         summary,
       };
     }
+  }
+
+  const preview = buildRefundJournalPreview({
+    actionType,
+    clientRefund,
+    serviceCharge,
+    vendorRefund,
+    pendingVendorRefund: false,
+    bookingTotal: summary.totalAmount,
+    paidAmount: summary.paidAmount,
+  });
+  if (!preview.isBalanced) {
+    return {
+      ok: false,
+      error: "Refund double-entry journal is not balanced.",
+      summary,
+    };
   }
 
   return { ok: true, summary };
@@ -318,6 +392,9 @@ export interface InvoiceRefundAccounting {
   paidAmount: number;
   refundedAmount: number;
   serviceCharge: number;
+  vendorRefundAmount: number;
+  pendingVendorRefundAmount: number;
+  refundRefs: string[];
   totalReversed: number;
   cancelledAmount: number;
   adjustedTotal: number;
@@ -356,9 +433,26 @@ export function computeInvoiceRefundAccounting(
     (sum, r) => sum + getRefundServiceCharge(r),
     0
   );
+  const vendorRefundAmount = activeRefunds.reduce(
+    (sum, r) => sum + getRefundVendorAmount(r),
+    0
+  );
+  const pendingVendorRefundAmount = activeRefunds
+    .filter((r) => isVendorRefundPending(r))
+    .reduce((sum, r) => sum + getRefundVendorAmount(r), 0);
+  const refundRefs = activeRefunds
+    .map((r) =>
+      String(
+        r?.refund_no ||
+          r?.reference_no ||
+          (r?.id ? `RF-${String(r.id).slice(0, 6).toUpperCase()}` : "")
+      ).trim()
+    )
+    .filter(Boolean);
+
   const totalReversed = refundedAmount + serviceCharge;
   const hasVoidRecord = activeRefunds.some(
-    (r) => String(r?.action_type || "").trim().toLowerCase() === "void"
+    (r) => String(r?.refund_type || r?.action_type || "").trim().toLowerCase() === "void"
   );
   const hasLinkedRefund = activeRefunds.length > 0;
 
@@ -395,6 +489,9 @@ export function computeInvoiceRefundAccounting(
       paidAmount,
       refundedAmount,
       serviceCharge,
+      vendorRefundAmount,
+      pendingVendorRefundAmount,
+      refundRefs,
       totalReversed,
       cancelledAmount,
       adjustedTotal,
@@ -417,6 +514,9 @@ export function computeInvoiceRefundAccounting(
       paidAmount,
       refundedAmount,
       serviceCharge,
+      vendorRefundAmount,
+      pendingVendorRefundAmount,
+      refundRefs,
       totalReversed,
       cancelledAmount,
       adjustedTotal,
@@ -431,13 +531,16 @@ export function computeInvoiceRefundAccounting(
 
   const remaining = Math.max(0, originalTotal - paidAmount);
   const status =
-    remaining === 0 ? "paid" : paidAmount > 0 ? "partial" : "pending";
+    remaining === 0 && originalTotal > 0 ? "paid" : paidAmount > 0 ? "partial" : "unpaid";
 
   return {
     originalTotal,
     paidAmount,
     refundedAmount: 0,
     serviceCharge: 0,
+    vendorRefundAmount: 0,
+    pendingVendorRefundAmount: 0,
+    refundRefs: [],
     totalReversed: 0,
     cancelledAmount: 0,
     adjustedTotal: originalTotal,

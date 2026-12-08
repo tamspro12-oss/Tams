@@ -26,17 +26,28 @@ import {
   scheduleCoalescedFinancialRefresh,
 } from "@/lib/accountingEngine";
 import {
+  buildRefundVoucherPdfDoc,
   downloadRefundRegisterPdf,
   generateRefundVoucherPdf,
 } from "@/lib/pdf/refundPdf";
 import {
+  buildExpensePdfDataFromRow,
+  generateExpenseVoucherPdf,
+} from "@/lib/pdf/expensePdf";
+import {
   getRefundClientAmount,
   getRefundServiceCharge,
-  computeInvoiceRefundAccounting,
   getRefundVendorAmount,
   isRefundDeleted,
   isVendorRefundPending,
 } from "@/lib/refundUtils";
+import {
+  computeBookingInvoiceSummary,
+  computeExpenseRegisterSummary,
+  computeRefundRegisterSummary,
+  computeVoucherRegisterSummary,
+} from "@/lib/salesAccountingSelector";
+import { useSalesAccounting } from "@/hooks/useSalesAccounting";
 import { createRequestId } from "@/lib/atomicSave";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -49,17 +60,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useCurrentAgencyId } from "@/hooks/useCurrentAgencyId";
-import {
-  fetchAgencyBookingInvoices,
-  fetchAgencyClients,
-  fetchAgencyExpenses,
-  fetchAgencyPaymentVouchers,
-  fetchAgencyRefunds,
-  mapLegacyClientsToInvoices,
-} from "@/lib/agencyQueries";
 import { useRealtimeMultiTable } from "@/hooks/useRealtimeTable";
 import {
   buildBookingConfirmationPdfDoc,
@@ -114,14 +116,26 @@ import {
 } from "lucide-react";
 import { EditedBadge } from "@/components/audit/EditedBadge";
 import { DocumentEditHistoryDialog } from "@/components/audit/DocumentEditHistoryDialog";
+import { TableRowActions } from "@/components/sales/TableRowActions";
 import {
   canEditSalesDocument,
+  parseExpenseMetadataFromNotes,
   type EditableDocumentType,
 } from "@/lib/documentEditHelpers";
 
 export default function SalesExpensesHub() {
   const queryClient = useQueryClient();
-  const { data: userAgencyId } = useCurrentAgencyId();
+  const {
+    userAgencyId,
+    enrichedInvoices,
+    invoiceById,
+    refundsByInvoiceId,
+    unifiedVouchers,
+    expenses,
+    clientsData,
+    refunds,
+    refetchAll,
+  } = useSalesAccounting();
   const { getBrandingAsync } = useAgencyBranding();
   const location = useLocation();
   const navigate = useNavigate();
@@ -137,6 +151,7 @@ export default function SalesExpensesHub() {
   const [editingInvoice, setEditingInvoice] = useState<any | null>(null);
   const [editingVoucher, setEditingVoucher] = useState<any | null>(null);
   const [editingRefund, setEditingRefund] = useState<any | null>(null);
+  const [editingExpense, setEditingExpense] = useState<any | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{
     documentType: EditableDocumentType;
     documentId: string;
@@ -168,6 +183,10 @@ export default function SalesExpensesHub() {
   const canEditRefund = canEditSalesDocument(
     { isSubUser, isActive, permissions, isLoading: isLoadingPerms },
     "refund"
+  );
+  const canEditExpense = canEditSalesDocument(
+    { isSubUser, isActive, permissions, isLoading: isLoadingPerms },
+    "expense"
   );
   const [voucherPrefill, setVoucherPrefill] = useState<{
     partyId?: string;
@@ -339,99 +358,25 @@ export default function SalesExpensesHub() {
     }
   };
 
-  // 1. Fetch Invoices (canonical shared cache key)
-  const {
-    data: rawInvoices = [],
-    isFetched: invoicesFetched,
-    refetch: refetchInvoices,
-  } = useQuery({
-    queryKey: ["booking_invoices", userAgencyId],
-    enabled: !!userAgencyId,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchAgencyBookingInvoices(userAgencyId!),
-  });
-
-  // 2. Fetch Vouchers (canonical shared cache key + legacy transactions fallback only when empty)
-  const {
-    data: rawVouchers = [],
-    isFetched: vouchersFetched,
-    refetch: refetchVouchers,
-  } = useQuery({
-    queryKey: ["payment_vouchers", userAgencyId],
-    enabled: !!userAgencyId,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchAgencyPaymentVouchers(userAgencyId!),
-  });
-
-  const { data: fallbackTxVouchers = [] } = useQuery({
-    queryKey: ["payment_vouchers_tx_fallback", userAgencyId],
-    enabled: !!userAgencyId && vouchersFetched && rawVouchers.length === 0,
-    refetchOnWindowFocus: true,
-    queryFn: async () => {
-      if (!userAgencyId) return [];
-      const { data: txData } = await (supabase as any)
-        .from("transactions")
-        .select("*")
-        .eq("agency_id", userAgencyId)
-        .in("type", ["payment_in", "payment_out"])
-        .order("date", { ascending: false });
-
-      return (txData || []).map((t: any) => ({
-        id: t.id,
-        voucher_no: t.reference_no || `VCH-${t.id.slice(0, 4).toUpperCase()}`,
-        voucher_date: t.date,
-        direction: t.type === "payment_in" ? "received" : "paid",
-        payment_mode: t.method || "cash",
-        amount: t.debit > 0 ? t.debit : t.credit,
-        party: { name: t.notes || "Party" },
-        reference_no: t.reference_no,
-        notes: t.notes,
-        _isLegacyTxFallback: true,
-      }));
-    },
-  });
-
-  const vouchers = useMemo(
-    () => (rawVouchers.length > 0 ? rawVouchers : fallbackTxVouchers),
-    [rawVouchers, fallbackTxVouchers]
-  );
-
-  // 3. Fetch Expenses (canonical shared cache key)
-  const { data: expenses = [], refetch: refetchExpenses } = useQuery({
-    queryKey: ["expenses", userAgencyId],
-    enabled: !!userAgencyId,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchAgencyExpenses(userAgencyId!),
-  });
-
-  // 4. Fetch Clients (canonical shared cache key for refund lookup + legacy invoice fallback)
-  const { data: clientsData = [] } = useQuery({
-    queryKey: ["clients", userAgencyId],
-    enabled: !!userAgencyId,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchAgencyClients(userAgencyId!),
-  });
-
-  const invoices = useMemo(() => {
-    if (rawInvoices.length > 0) return rawInvoices;
-    if (invoicesFetched) return mapLegacyClientsToInvoices(clientsData);
-    return [];
-  }, [rawInvoices, invoicesFetched, clientsData]);
+  // Unified data & selectors from useSalesAccounting()
+  const handleAnyFinancialMutationSuccess = () => {
+    refetchAll();
+  };
 
   // Open deep-linked record when navigated from Global Search (?highlightId=...)
   const highlightId = searchParams.get("highlightId");
   useEffect(() => {
     if (!highlightId) return;
-    if (currentTab === "booking-invoice" && invoices.length > 0) {
-      const matched = invoices.find((inv: any) => inv.id === highlightId);
+    if (currentTab === "booking-invoice" && enrichedInvoices.length > 0) {
+      const matched = enrichedInvoices.find((inv: any) => inv.id === highlightId);
       if (matched) {
         setInspectedInvoice(matched);
         const next = new URLSearchParams(searchParams);
         next.delete("highlightId");
         setSearchParams(next, { replace: true });
       }
-    } else if (currentTab === "payment-vouchers" && vouchers.length > 0) {
-      const matched = vouchers.find((v: any) => v.id === highlightId);
+    } else if (currentTab === "payment-vouchers" && unifiedVouchers.length > 0) {
+      const matched = unifiedVouchers.find((v: any) => v.id === highlightId);
       if (matched) {
         setInspectedVoucher(matched);
         const next = new URLSearchParams(searchParams);
@@ -439,7 +384,7 @@ export default function SalesExpensesHub() {
         setSearchParams(next, { replace: true });
       }
     }
-  }, [highlightId, currentTab, invoices, vouchers, searchParams, setSearchParams]);
+  }, [highlightId, currentTab, enrichedInvoices, unifiedVouchers, searchParams, setSearchParams]);
 
   const clientsLookup = useMemo(() => {
     const map: Record<string, { name: string; pnr?: string; passport_number?: string }> = {};
@@ -448,33 +393,6 @@ export default function SalesExpensesHub() {
     });
     return map;
   }, [clientsData]);
-
-  // 5. Fetch Refunds (canonical shared cache key)
-  const { data: refunds = [], refetch: refetchRefunds } = useQuery({
-    queryKey: ["refunds", userAgencyId],
-    enabled: !!userAgencyId,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchAgencyRefunds(userAgencyId!),
-  });
-
-  // Lookup maps connecting booking invoices <-> refunds
-  const invoiceById = useMemo(() => {
-    const map: Record<string, any> = {};
-    for (const inv of invoices) {
-      if (inv?.id) map[inv.id] = inv;
-    }
-    return map;
-  }, [invoices]);
-
-  const refundsByBookingId = useMemo(() => {
-    const map: Record<string, any[]> = {};
-    for (const r of refunds) {
-      if (!r || isRefundDeleted(r) || !r.booking_id) continue;
-      if (!map[r.booking_id]) map[r.booking_id] = [];
-      map[r.booking_id].push(r);
-    }
-    return map;
-  }, [refunds]);
 
   // Helper resolvers for refund party & reference info
   const getRefundPartyName = (r: any) => {
@@ -519,86 +437,56 @@ export default function SalesExpensesHub() {
   // Filtered Booking Invoices (by Search & Date)
   // -------------------------------------------------------------
   const filteredInvoices = useMemo(() => {
-    return invoices
-      .map((inv: any) => {
-        const linkedRefunds = refundsByBookingId[inv.id] || [];
-        const acct = computeInvoiceRefundAccounting(inv, linkedRefunds);
+    return enrichedInvoices.filter((inv: any) => {
+      // 1. Date Filter (defaults to This Month, Asia/Karachi calendar date)
+      if (
+        !isDateWithinPreset(
+          inv.invoice_date || inv.created_at,
+          invoiceDateFilter.preset,
+          invoiceDateFilter.customFrom,
+          invoiceDateFilter.customTo
+        )
+      ) {
+        return false;
+      }
 
-        return {
-          ...inv,
-          _rawInvoice: inv,
-          original_client_amount: acct.originalTotal,
-          client_amount: acct.adjustedTotal,
-          paid_amount: acct.netPaid,
-          remaining_amount: acct.remaining,
-          service_charge_retained: acct.serviceCharge,
-          refunded_amount: acct.refundedAmount,
-          payment_status: acct.status,
-        };
-      })
-      .filter((inv: any) => {
-        // 1. Date Filter (defaults to This Month, Asia/Karachi calendar date)
-        if (
-          !isDateWithinPreset(
-            inv.invoice_date || inv.created_at,
-            invoiceDateFilter.preset,
-            invoiceDateFilter.customFrom,
-            invoiceDateFilter.customTo
-          )
-        ) {
-          return false;
-        }
+      // 2. Search query live-filter: invoice number, client/vendor name, phone, PNR, ticket/passport number, service, status
+      if (invoiceSearch.trim()) {
+        const clientName = inv.party?.name || inv.client_name || "";
+        const matches = matchesSmartSearch(
+          {
+            docNumbers: [inv.invoice_no, ...(inv.refund_refs || [])],
+            textFields: [
+              clientName,
+              inv.vendor?.name,
+              inv.party?.phone,
+              inv.pnr,
+              inv.ticket_no,
+              inv.passport_no,
+              inv.service,
+              inv.payment_status,
+            ],
+          },
+          invoiceSearch
+        );
+        if (!matches) return false;
+      }
 
-        // 2. Search query live-filter: invoice number, client/vendor name, phone, PNR, ticket/passport number, service, status
-        if (invoiceSearch.trim()) {
-          const clientName = inv.party?.name || inv.client_name || "";
-          const matches = matchesSmartSearch(
-            {
-              docNumbers: [inv.invoice_no],
-              textFields: [
-                clientName,
-                inv.vendor?.name,
-                inv.party?.phone,
-                inv.pnr,
-                inv.ticket_no,
-                inv.passport_no,
-                inv.service,
-                inv.payment_status,
-              ],
-            },
-            invoiceSearch
-          );
-          if (!matches) return false;
-        }
+      return true;
+    });
+  }, [enrichedInvoices, invoiceSearch, invoiceDateFilter]);
 
-        return true;
-      });
-  }, [invoices, refundsByBookingId, invoiceSearch, invoiceDateFilter]);
-
-  // Dynamic summary cards for Booking Invoices (uses adjustedTotal for refunded/voided bookings)
-  const filteredTotalInvoiced = useMemo(
-    () =>
-      filteredInvoices.reduce((sum: number, inv: any) => sum + (inv.client_amount || 0), 0),
-    [filteredInvoices]
-  );
-  const filteredNetProfit = useMemo(
-    () =>
-      filteredInvoices.reduce((sum: number, inv: any) => {
-        if (isInvoiceVoidedOrRefunded(inv)) {
-          return sum + (Number(inv.service_charge_retained) || 0);
-        }
-        const origTotal = Number(inv.original_client_amount ?? inv.client_amount) || 0;
-        const vendorPayable = Number(inv.vendor_payable) || 0;
-        return sum + (origTotal - vendorPayable);
-      }, 0),
+  // Dynamic summary cards for Booking Invoices (single shared selector)
+  const invoiceSummary = useMemo(
+    () => computeBookingInvoiceSummary(filteredInvoices),
     [filteredInvoices]
   );
 
   // -------------------------------------------------------------
-  // Filtered Vouchers (by Search & Date)
+  // Filtered Vouchers (by Search & Date, including refund vouchers)
   // -------------------------------------------------------------
   const filteredVouchers = useMemo(() => {
-    return vouchers.filter((v: any) => {
+    return unifiedVouchers.filter((v: any) => {
       // 1. Date Filter (defaults to This Month)
       if (
         !isDateWithinPreset(
@@ -624,6 +512,7 @@ export default function SalesExpensesHub() {
               v.amount,
               v.ticket_no,
               v.pnr,
+              v.voucher_kind,
             ],
           },
           voucherSearch
@@ -633,20 +522,10 @@ export default function SalesExpensesHub() {
 
       return true;
     });
-  }, [vouchers, voucherSearch, voucherDateFilter]);
+  }, [unifiedVouchers, voucherSearch, voucherDateFilter]);
 
-  const filteredTotalReceived = useMemo(
-    () =>
-      filteredVouchers
-        .filter((v: any) => !v.is_void && v.direction === "received")
-        .reduce((sum: number, v: any) => sum + (Number(v.amount) || 0), 0),
-    [filteredVouchers]
-  );
-  const filteredTotalPaidOut = useMemo(
-    () =>
-      filteredVouchers
-        .filter((v: any) => !v.is_void && v.direction === "paid")
-        .reduce((sum: number, v: any) => sum + (Number(v.amount) || 0), 0),
+  const voucherSummary = useMemo(
+    () => computeVoucherRegisterSummary(filteredVouchers),
     [filteredVouchers]
   );
 
@@ -697,29 +576,8 @@ export default function SalesExpensesHub() {
     });
   }, [refunds, refundSearch, refundDateFilter, clientsLookup, invoiceById]);
 
-  const filteredTotalRefunds = useMemo(
-    () =>
-      filteredRefunds.reduce(
-        (sum: number, r: any) => sum + getRefundClientAmount(r),
-        0
-      ),
-    [filteredRefunds]
-  );
-
-  const filteredServiceChargeIncome = useMemo(
-    () =>
-      filteredRefunds.reduce(
-        (sum: number, r: any) => sum + getRefundServiceCharge(r),
-        0
-      ),
-    [filteredRefunds]
-  );
-
-  const filteredPendingVendorRefunds = useMemo(
-    () =>
-      filteredRefunds
-        .filter((r: any) => isVendorRefundPending(r))
-        .reduce((sum: number, r: any) => sum + getRefundVendorAmount(r), 0),
+  const refundSummary = useMemo(
+    () => computeRefundRegisterSummary(filteredRefunds),
     [filteredRefunds]
   );
 
@@ -766,8 +624,8 @@ export default function SalesExpensesHub() {
     });
   }, [expenses, expenseSearch, expenseDateFilter]);
 
-  const filteredTotalExpenses = useMemo(
-    () => filteredExpenses.reduce((sum: number, exp: any) => sum + (exp.amount || 0), 0),
+  const expenseSummary = useMemo(
+    () => computeExpenseRegisterSummary(filteredExpenses),
     [filteredExpenses]
   );
 
@@ -813,6 +671,13 @@ export default function SalesExpensesHub() {
           agencyName,
           invoiceNumber: invNo,
           amount: Number(inv.client_amount) || 0,
+          status: inv.payment_status,
+          originalAmount: Number(inv.original_client_amount ?? inv.client_amount) || 0,
+          paidAmount: Number(inv.gross_paid_amount ?? inv.paid_amount) || 0,
+          refundedAmount: Number(inv.refunded_amount) || 0,
+          serviceCharge: Number(inv.service_charge_retained) || 0,
+          refundRefs: inv.refund_refs || [],
+          balanceDue: Number(inv.remaining_amount) || 0,
         });
         if (options?.includePrimaryPdf === false) {
           return { pdfBase64: "", htmlBody };
@@ -893,58 +758,55 @@ export default function SalesExpensesHub() {
       sortable: false,
       filterable: false,
       render: (inv) => (
-        <div className="flex items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.stopPropagation();
-              const branding = await getBrandingAsync();
-              generateBookingConfirmationPdf(buildBookingPdfDataFromInvoice(inv._rawInvoice || inv, branding));
-            }}
-            title="Download Confirmation"
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-teal-600 cursor-pointer"
-          >
-            <FileCheck className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.stopPropagation();
-              const branding = await getBrandingAsync();
-              generateBookingInvoicePdf(buildBookingPdfDataFromInvoice(inv._rawInvoice || inv, branding));
-            }}
-            title="Download Invoice"
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-blue-600 cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openBookingInvoiceEmailDialog(inv._rawInvoice || inv);
-            }}
-            title="Send by email"
-            aria-label={`Send invoice ${inv.invoice_no} by email`}
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 hover:text-indigo-700 cursor-pointer"
-          >
-            <Mail className="w-3.5 h-3.5" />
-          </button>
-          {canEditInvoice && !inv._isLegacyClientFallback && !isInvoiceVoidedOrRefunded(inv) && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
+        <TableRowActions
+          items={[
+            {
+              key: "confirmation",
+              icon: <FileCheck className="w-3.5 h-3.5" />,
+              title: "Download Confirmation",
+              colorClass: "text-teal-600",
+              onClick: async () => {
+                const branding = await getBrandingAsync();
+                generateBookingConfirmationPdf(buildBookingPdfDataFromInvoice(inv, branding));
+              },
+            },
+            {
+              key: "invoice",
+              icon: <FileText className="w-3.5 h-3.5" />,
+              title: "Download Invoice",
+              colorClass: "text-blue-600",
+              onClick: async () => {
+                const branding = await getBrandingAsync();
+                generateBookingInvoicePdf(buildBookingPdfDataFromInvoice(inv, branding));
+              },
+            },
+            {
+              key: "email",
+              icon: <Mail className="w-3.5 h-3.5" />,
+              title: "Send by email",
+              ariaLabel: `Send invoice ${inv.invoice_no} by email`,
+              colorClass: "text-indigo-600 hover:text-indigo-700",
+              onClick: () => {
+                openBookingInvoiceEmailDialog(inv);
+              },
+            },
+            {
+              key: "edit",
+              icon: <Pencil className="w-3.5 h-3.5" />,
+              title: "Edit Booking Invoice",
+              ariaLabel: `Edit invoice ${inv.invoice_no}`,
+              colorClass: "text-amber-600 hover:text-amber-700",
+              hidden: !(
+                canEditInvoice &&
+                !inv._isLegacyClientFallback &&
+                !isInvoiceVoidedOrRefunded(inv)
+              ),
+              onClick: () => {
                 setEditingInvoice(inv._rawInvoice || inv);
-              }}
-              title="Edit Booking Invoice"
-              aria-label={`Edit invoice ${inv.invoice_no}`}
-              className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-600 hover:text-amber-700 cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+              },
+            },
+          ]}
+        />
       ),
     },
     {
@@ -953,7 +815,7 @@ export default function SalesExpensesHub() {
       width: 115,
       align: "center",
       render: (inv) => {
-        const linked = refundsByBookingId[inv.id] || [];
+        const linked = refundsByInvoiceId.get(String(inv.id)) || [];
         return (
           <div className="flex flex-col items-center gap-0.5">
             <StatusChip status={inv.payment_status} size="sm" />
@@ -1098,18 +960,46 @@ export default function SalesExpensesHub() {
             <Receipt className="w-3.5 h-3.5" /> Financial Accounting
           </span>
           <div className="space-y-1.5 text-slate-700 dark:text-slate-300">
+            {(Number(inv.original_client_amount) || 0) > (Number(inv.client_amount) || 0) && (
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">Original Total:</span>
+                <span className="font-mono line-through text-slate-400">
+                  PKR {(inv.original_client_amount || 0).toLocaleString()}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">Total Invoiced:</span>
+              <span className="text-slate-500">Net Invoiced:</span>
               <span className="font-mono font-semibold">PKR {(inv.client_amount || 0).toLocaleString()}</span>
             </div>
+            {(Number(inv.refunded_amount) || 0) > 0 && (
+              <div className="flex items-center justify-between text-purple-600 dark:text-purple-400">
+                <span>
+                  Refunded{inv.refund_refs?.length ? ` (${inv.refund_refs.join(", ")})` : ""}:
+                </span>
+                <span className="font-mono font-semibold">
+                  - PKR {(inv.refunded_amount || 0).toLocaleString()}
+                </span>
+              </div>
+            )}
+            {(Number(inv.service_charge_retained) || 0) > 0 && (
+              <div className="flex items-center justify-between text-teal-600 dark:text-teal-400">
+                <span>Service Charge Retained:</span>
+                <span className="font-mono font-semibold">
+                  PKR {(inv.service_charge_retained || 0).toLocaleString()}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-slate-500">Vendor Payable:</span>
-              <span className="font-mono text-slate-600 dark:text-slate-400">PKR {(inv.vendor_payable || 0).toLocaleString()}</span>
+              <span className="font-mono text-slate-600 dark:text-slate-400">
+                PKR {(inv.net_vendor_payable ?? inv.vendor_payable ?? 0).toLocaleString()}
+              </span>
             </div>
             <div className="flex items-center justify-between font-bold pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-slate-700 dark:text-slate-200">Gross Profit:</span>
-              <span className={cn("font-mono", (inv.profit || 0) >= 0 ? "text-teal-600 dark:text-teal-400" : "text-red-500")}>
-                PKR {(inv.profit || 0).toLocaleString()}
+              <span className="text-slate-700 dark:text-slate-200">Net Profit:</span>
+              <span className={cn("font-mono", (inv.net_profit ?? inv.profit ?? 0) >= 0 ? "text-teal-600 dark:text-teal-400" : "text-red-500")}>
+                PKR {(inv.net_profit ?? inv.profit ?? 0).toLocaleString()}
               </span>
             </div>
           </div>
@@ -1250,17 +1140,31 @@ export default function SalesExpensesHub() {
     {
       key: "direction",
       header: "Type",
-      width: 95,
-      render: (v) => (
-        <span
-          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${v.direction === "received"
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300"
-            }`}
-        >
-          {v.direction === "received" ? "RECEIPT" : "PAYMENT"}
-        </span>
-      ),
+      width: 110,
+      render: (v) => {
+        const kind = v.voucher_kind || (v.direction === "received" ? "receipt" : "payment");
+        const badgeStyle =
+          kind === "refund"
+            ? "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300"
+            : kind === "vendor_refund"
+              ? "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300"
+              : v.direction === "received"
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300";
+        const label =
+          kind === "refund"
+            ? "REFUND"
+            : kind === "vendor_refund"
+              ? "VENDOR REF"
+              : v.direction === "received"
+                ? "RECEIPT"
+                : "PAYMENT";
+        return (
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeStyle}`}>
+            {label}
+          </span>
+        );
+      },
     },
     {
       key: "party",
@@ -1283,29 +1187,184 @@ export default function SalesExpensesHub() {
       ),
     },
     {
-      key: "edit",
-      header: "Edit",
-      width: 56,
+      key: "actions",
+      header: "PDF / Email / Edit",
+      width: 115,
+      minWidth: 115,
       align: "center",
       sortable: false,
       filterable: false,
-      render: (v) =>
-        canEditVoucher && !v.is_void && !v._isLegacyTxFallback ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditingVoucher(v);
-            }}
-            title="Edit Payment Voucher"
-            aria-label={`Edit voucher ${v.voucher_no}`}
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-600 hover:text-amber-700 cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <span className="text-[10px] text-muted-foreground">—</span>
-        ),
+      render: (v) => {
+        const isRefundVoucher = Boolean(v._isRefundVoucher && v._sourceRefund);
+        const canEditRow = isRefundVoucher
+          ? canEditRefund
+          : canEditVoucher && !v.is_void && !v._isLegacyTxFallback;
+
+        return (
+          <TableRowActions
+            items={[
+              {
+                key: "pdf",
+                icon: <Printer className="w-3.5 h-3.5" />,
+                title: isRefundVoucher
+                  ? "Download / Print Refund Voucher PDF"
+                  : "Download / Print Voucher PDF",
+                ariaLabel: `Download PDF for ${v.voucher_no}`,
+                colorClass: "text-blue-600",
+                onClick: async () => {
+                  if (isRefundVoucher) {
+                    await handleOpenRefundVoucherPdf(v._sourceRefund);
+                    return;
+                  }
+                  const branding = await getBrandingAsync();
+                  const modeStr = String(v.payment_mode || "cash").toUpperCase();
+                  generateVoucherPdf({
+                    voucherNo: v.voucher_no,
+                    voucherDate: v.voucher_date,
+                    direction: v.direction,
+                    paymentMode: v.payment_mode || "cash",
+                    partyName: v.party?.name || "Customer",
+                    amount: v.amount,
+                    accountName: v.bank_name ? `${modeStr} (${v.bank_name})` : `${modeStr} Account`,
+                    referenceNo: v.reference_no,
+                    notes: v.notes,
+                    isEdited: v.is_edited,
+                    lastEditedAt: v.last_edited_at,
+                    branding,
+                  });
+                },
+              },
+              {
+                key: "email",
+                icon: <Mail className="w-3.5 h-3.5" />,
+                title: "Send by email",
+                ariaLabel: `Send voucher ${v.voucher_no} by email`,
+                colorClass: "text-indigo-600 hover:text-indigo-700",
+                onClick: () => {
+                  const vNo = v.voucher_no || "Voucher";
+                  const safeSlug = String(vNo).replace(/[^a-zA-Z0-9_-]/g, "_");
+                  const pName = v.party?.name || "Customer";
+
+                  if (isRefundVoucher) {
+                    const r = v._sourceRefund;
+                    const linkedInv = r.booking_id ? invoiceById[r.booking_id] : v._linkedInvoice;
+                    const rNo = r.refund_no || r.reference_no || vNo;
+                    const actionType: "refund" | "void" =
+                      String(r.refund_type || "refund").toLowerCase() === "void" ? "void" : "refund";
+                    const voucherLabel = actionType === "void" ? "Booking Void Voucher" : "Customer Refund Voucher";
+                    setEmailPayload({
+                      documentLabel: `${voucherLabel} (${rNo})`,
+                      emailType: "voucher",
+                      defaultRecipientEmail: v.party?.email || linkedInv?.party?.email || "",
+                      recipientName: pName,
+                      clientId: v.party_id || undefined,
+                      subject: `${voucherLabel} ${rNo}`,
+                      attachmentFileName: `Refund_Voucher_${safeSlug}.pdf`,
+                      buildPdfAndBody: async (agencyName) => {
+                        const branding = await getBrandingAsync();
+                        const doc = buildRefundVoucherPdfDoc({
+                          refundNo: rNo,
+                          refundDate: r.refund_date || "",
+                          actionType,
+                          partyName: getRefundPartyName(r),
+                          invoiceNo: getRefundInvoiceNo(r) || undefined,
+                          ticketNo: r.ticket_no || linkedInv?.ticket_no || undefined,
+                          pnr: r.pnr || linkedInv?.pnr || undefined,
+                          reason: r.reason || "Refund",
+                          notes: r.notes || undefined,
+                          clientRefundAmount: getRefundClientAmount(r),
+                          serviceCharge: getRefundServiceCharge(r),
+                          vendorRefundAmount: getRefundVendorAmount(r),
+                          vendorRefundStatus: isVendorRefundPending(r)
+                            ? "Pending"
+                            : getRefundVendorAmount(r) > 0
+                              ? "Received"
+                              : "None",
+                          paymentMode: r.payment_mode || "cash",
+                          bankOrAccountName:
+                            r.bank_name ||
+                            (String(r.payment_mode || "").toLowerCase() === "bank"
+                              ? "Bank Account"
+                              : "Cash in Hand"),
+                          isEdited: r.is_edited,
+                          lastEditedAt: r.last_edited_at,
+                          branding,
+                        });
+                        return {
+                          pdfBase64: jsPdfDocToBase64(doc),
+                          htmlBody: createVoucherEmailBody({
+                            clientName: pName,
+                            agencyName,
+                            voucherNumber: rNo,
+                            voucherLabel,
+                            amount: Number(v.amount) || 0,
+                          }),
+                        };
+                      },
+                    });
+                    return;
+                  }
+
+                  const isRec = v.direction === "received";
+                  const voucherLabel = isRec ? "Payment Receipt Voucher" : "Payment Voucher";
+                  setEmailPayload({
+                    documentLabel: `${voucherLabel} (${vNo})`,
+                    emailType: "voucher",
+                    defaultRecipientEmail: v.party?.email || "",
+                    recipientName: pName,
+                    clientId: v.party_id || undefined,
+                    subject: `${voucherLabel} ${vNo}`,
+                    attachmentFileName: `Voucher_${safeSlug}.pdf`,
+                    buildPdfAndBody: async (agencyName) => {
+                      const branding = await getBrandingAsync();
+                      const modeStr = String(v.payment_mode || "cash").toUpperCase();
+                      const doc = buildVoucherReceiptPdfDoc({
+                        voucherNo: vNo,
+                        voucherDate: v.voucher_date,
+                        direction: isRec ? "received" : "paid",
+                        paymentMode: v.payment_mode || "cash",
+                        partyName: pName,
+                        amount: Number(v.amount) || 0,
+                        accountName: v.bank_name ? `${modeStr} (${v.bank_name})` : `${modeStr} Account`,
+                        referenceNo: v.reference_no,
+                        notes: v.notes,
+                        isEdited: v.is_edited,
+                        lastEditedAt: v.last_edited_at,
+                        branding,
+                      });
+                      return {
+                        pdfBase64: jsPdfDocToBase64(doc),
+                        htmlBody: createVoucherEmailBody({
+                          clientName: pName,
+                          agencyName,
+                          voucherNumber: vNo,
+                          voucherLabel,
+                          amount: Number(v.amount) || 0,
+                        }),
+                      };
+                    },
+                  });
+                },
+              },
+              {
+                key: "edit",
+                icon: <Pencil className="w-3.5 h-3.5" />,
+                title: isRefundVoucher ? "Edit Refund / Void" : "Edit Payment Voucher",
+                ariaLabel: `Edit voucher ${v.voucher_no}`,
+                colorClass: "text-amber-600 hover:text-amber-700",
+                hidden: !canEditRow,
+                onClick: () => {
+                  if (isRefundVoucher) {
+                    setEditingRefund(v._sourceRefund);
+                  } else {
+                    setEditingVoucher(v);
+                  }
+                },
+              },
+            ]}
+          />
+        );
+      },
     },
     {
       key: "payment_mode",
@@ -1336,96 +1395,6 @@ export default function SalesExpensesHub() {
           }
           label="amount"
         />
-      ),
-    },
-    {
-      key: "print",
-      header: "PDF / Email",
-      width: 90,
-      align: "center",
-      sortable: false,
-      render: (v) => (
-        <div className="flex items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.stopPropagation();
-              const branding = await getBrandingAsync();
-              const modeStr = String(v.payment_mode || "cash").toUpperCase();
-              generateVoucherPdf({
-                voucherNo: v.voucher_no,
-                voucherDate: v.voucher_date,
-                direction: v.direction,
-                paymentMode: v.payment_mode || "cash",
-                partyName: v.party?.name || "Customer",
-                amount: v.amount,
-                accountName: v.bank_name ? `${modeStr} (${v.bank_name})` : `${modeStr} Account`,
-                referenceNo: v.reference_no,
-                notes: v.notes,
-                isEdited: v.is_edited,
-                lastEditedAt: v.last_edited_at,
-                branding,
-              });
-            }}
-            title="Print Voucher PDF"
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              const vNo = v.voucher_no || "Voucher";
-              const safeSlug = String(vNo).replace(/[^a-zA-Z0-9_-]/g, "_");
-              const pName = v.party?.name || "Customer";
-              const isRec = v.direction === "received";
-              const voucherLabel = isRec ? "Payment Receipt Voucher" : "Payment Voucher";
-              setEmailPayload({
-                documentLabel: `${voucherLabel} (${vNo})`,
-                emailType: "voucher",
-                defaultRecipientEmail: v.party?.email || "",
-                recipientName: pName,
-                clientId: v.party_id || undefined,
-                subject: `${voucherLabel} ${vNo}`,
-                attachmentFileName: `Voucher_${safeSlug}.pdf`,
-                buildPdfAndBody: async (agencyName) => {
-                  const branding = await getBrandingAsync();
-                  const modeStr = String(v.payment_mode || "cash").toUpperCase();
-                  const doc = buildVoucherReceiptPdfDoc({
-                    voucherNo: vNo,
-                    voucherDate: v.voucher_date,
-                    direction: isRec ? "received" : "paid",
-                    paymentMode: v.payment_mode || "cash",
-                    partyName: pName,
-                    amount: Number(v.amount) || 0,
-                    accountName: v.bank_name ? `${modeStr} (${v.bank_name})` : `${modeStr} Account`,
-                    referenceNo: v.reference_no,
-                    notes: v.notes,
-                    isEdited: v.is_edited,
-                    lastEditedAt: v.last_edited_at,
-                    branding,
-                  });
-                  return {
-                    pdfBase64: jsPdfDocToBase64(doc),
-                    htmlBody: createVoucherEmailBody({
-                      clientName: pName,
-                      agencyName,
-                      voucherNumber: vNo,
-                      voucherLabel,
-                      amount: Number(v.amount) || 0,
-                    }),
-                  };
-                },
-              });
-            }}
-            title="Send by email"
-            aria-label={`Send voucher ${v.voucher_no} by email`}
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 hover:text-indigo-700 cursor-pointer"
-          >
-            <Mail className="w-3.5 h-3.5" />
-          </button>
-        </div>
       ),
     },
   ];
@@ -1530,7 +1499,7 @@ export default function SalesExpensesHub() {
       setDeletingRefund(null);
       setDeleteRefundReason("");
       refreshAffectedFinancialQueries(queryClient, "refund", userAgencyId);
-      refetchRefunds();
+      refetchAll();
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete refund record");
     } finally {
@@ -1643,49 +1612,43 @@ export default function SalesExpensesHub() {
       sticky: "both",
       stickyLeft: 95,
       render: (r) => (
-        <div className="flex items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleOpenRefundVoucherPdf(r);
-            }}
-            title="Print Refund Voucher PDF"
-            aria-label={`Voucher PDF ${r.refund_no || r.id}`}
-            className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-blue-600 hover:text-blue-700 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-          </button>
-          {canEditRefund && (
-            <>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingRefund(r);
-                }}
-                title="Edit Refund / Void"
-                aria-label={`Edit refund ${r.refund_no || r.id}`}
-                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-600 hover:text-amber-700 cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDeleteRefundReason("");
-                  setDeletingRefund(r);
-                }}
-                title="Delete Refund & Reverse Ledger"
-                aria-label={`Delete refund ${r.refund_no || r.id}`}
-                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-red-600 hover:text-red-700 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-        </div>
+        <TableRowActions
+          items={[
+            {
+              key: "pdf",
+              icon: <Printer className="w-3.5 h-3.5" />,
+              title: "Print Refund Voucher PDF",
+              ariaLabel: `Voucher PDF ${r.refund_no || r.id}`,
+              colorClass: "text-blue-600 hover:text-blue-700",
+              onClick: () => {
+                void handleOpenRefundVoucherPdf(r);
+              },
+            },
+            {
+              key: "edit",
+              icon: <Pencil className="w-3.5 h-3.5" />,
+              title: "Edit Refund / Void",
+              ariaLabel: `Edit refund ${r.refund_no || r.id}`,
+              colorClass: "text-amber-600 hover:text-amber-700",
+              hidden: !canEditRefund,
+              onClick: () => {
+                setEditingRefund(r);
+              },
+            },
+            {
+              key: "delete",
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              title: "Delete Refund & Reverse Ledger",
+              ariaLabel: `Delete refund ${r.refund_no || r.id}`,
+              colorClass: "text-red-600 hover:text-red-700",
+              hidden: !canEditRefund,
+              onClick: () => {
+                setDeleteRefundReason("");
+                setDeletingRefund(r);
+              },
+            },
+          ]}
+        />
       ),
     },
     {
@@ -1807,18 +1770,32 @@ export default function SalesExpensesHub() {
     {
       key: "expense_no",
       header: "Expense #",
-      width: 120,
+      width: 135,
       render: (e) => {
         const expNo =
           e.reference_number ||
           e.reference_no ||
           (e.id ? `EXP-${e.id.slice(0, 6).toUpperCase()}` : "EXP-1001");
         return (
-          <CopyValue
-            value={expNo}
-            label="expense number"
-            className="font-mono font-bold text-xs"
-          />
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <CopyValue
+              value={expNo}
+              label="expense number"
+              className="font-mono font-bold text-xs"
+            />
+            <EditedBadge
+              isEdited={e.is_edited}
+              editCount={e.edit_count}
+              lastEditedAt={e.last_edited_at}
+              onClick={() =>
+                setHistoryTarget({
+                  documentType: "expense",
+                  documentId: e.id,
+                  documentNo: expNo,
+                })
+              }
+            />
+          </div>
         );
       },
     },
@@ -1837,17 +1814,63 @@ export default function SalesExpensesHub() {
     {
       key: "is_recurring",
       header: "Type",
-      width: 110,
+      width: 120,
       render: (e) => {
-        const isRec = Boolean(e.is_recurring && !e.recurring_parent_id);
+        const meta = parseExpenseMetadataFromNotes(e.notes);
+        const isRec = Boolean(e.is_recurring && !e.recurring_parent_id) || meta.isRecurringFromNotes;
+        const rawFreq = e.recurring_frequency || meta.frequencyFromNotes || "Monthly";
+        const freqLabel = String(rawFreq).charAt(0).toUpperCase() + String(rawFreq).slice(1).toLowerCase();
         return isRec ? (
           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200">
-            Recurring ({e.recurring_frequency || "Monthly"})
+            Recurring ({freqLabel})
           </span>
         ) : (
           <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border">
             Normal
           </span>
+        );
+      },
+    },
+    {
+      key: "actions",
+      header: "PDF / Edit",
+      width: 96,
+      minWidth: 96,
+      align: "center",
+      sortable: false,
+      filterable: false,
+      render: (e) => {
+        const expNo =
+          e.reference_number ||
+          e.reference_no ||
+          (e.id ? `EXP-${e.id.slice(0, 6).toUpperCase()}` : "EXP-1001");
+        return (
+          <TableRowActions
+            items={[
+              {
+                key: "pdf",
+                icon: <FileText className="w-3.5 h-3.5" />,
+                title: "Download Expense Voucher PDF",
+                ariaLabel: `Download PDF for expense ${expNo}`,
+                colorClass: "text-blue-600",
+                onClick: async () => {
+                  const branding = await getBrandingAsync();
+                  generateExpenseVoucherPdf(buildExpensePdfDataFromRow(e, branding));
+                },
+              },
+              {
+                key: "edit",
+                icon: <Pencil className="w-3.5 h-3.5" />,
+                title: "Edit Expense",
+                ariaLabel: `Edit expense ${expNo}`,
+                colorClass: "text-amber-600 hover:text-amber-700",
+                hidden: !canEditExpense,
+                onClick: () => {
+                  setEditingExpense(e);
+                },
+              },
+            ]}
+          />
         );
       },
     },
@@ -1993,19 +2016,25 @@ export default function SalesExpensesHub() {
             metrics={[
               {
                 label: "Total Invoiced",
-                value: filteredTotalInvoiced,
+                value: invoiceSummary.totalInvoiced,
                 prefix: "PKR",
                 highlight: "neutral",
               },
               {
                 label: "Net Profit",
-                value: filteredNetProfit,
+                value: invoiceSummary.netProfit,
+                prefix: "PKR",
+                highlight: "teal",
+              },
+              {
+                label: "Service Charge Income",
+                value: invoiceSummary.serviceChargeIncome,
                 prefix: "PKR",
                 highlight: "teal",
               },
               {
                 label: "Total Bookings",
-                value: filteredInvoices.length,
+                value: invoiceSummary.activeBookingsCount,
                 highlight: "neutral",
               },
             ]}
@@ -2079,19 +2108,19 @@ export default function SalesExpensesHub() {
             metrics={[
               {
                 label: "Total Receipts (CRV)",
-                value: filteredTotalReceived,
+                value: voucherSummary.totalReceived,
                 prefix: "PKR",
                 highlight: "emerald",
               },
               {
                 label: "Total Payments (CPV)",
-                value: filteredTotalPaidOut,
+                value: voucherSummary.totalPaidOut,
                 prefix: "PKR",
                 highlight: "red",
               },
               {
                 label: "Vouchers Count",
-                value: filteredVouchers.length,
+                value: voucherSummary.vouchersCount,
                 highlight: "neutral",
               },
             ]}
@@ -2171,25 +2200,25 @@ export default function SalesExpensesHub() {
             metrics={[
               {
                 label: "Total Refunded",
-                value: filteredTotalRefunds,
+                value: refundSummary.totalRefunded,
                 prefix: "PKR",
                 highlight: "neutral",
               },
               {
                 label: "Service Charge Income",
-                value: filteredServiceChargeIncome,
+                value: refundSummary.serviceChargeIncome,
                 prefix: "PKR",
                 highlight: "teal",
               },
               {
                 label: "Pending Vendor Refunds",
-                value: filteredPendingVendorRefunds,
+                value: refundSummary.pendingVendorRefunds,
                 prefix: "PKR",
-                highlight: filteredPendingVendorRefunds > 0 ? "amber" : "neutral",
+                highlight: refundSummary.pendingVendorRefunds > 0 ? "amber" : "neutral",
               },
               {
                 label: "Total Records",
-                value: filteredRefunds.length,
+                value: refundSummary.totalRecords,
                 highlight: "neutral",
               },
             ]}
@@ -2274,13 +2303,13 @@ export default function SalesExpensesHub() {
             metrics={[
               {
                 label: "Total Operating Expenses",
-                value: filteredTotalExpenses,
+                value: expenseSummary.totalExpenses,
                 prefix: "PKR",
                 highlight: "red",
               },
               {
                 label: "Expense Entries",
-                value: filteredExpenses.length,
+                value: expenseSummary.expenseCount,
                 highlight: "neutral",
               },
             ]}
@@ -2360,7 +2389,7 @@ export default function SalesExpensesHub() {
             setIsInvoiceOpen(true);
           }
         }}
-        onSuccess={refetchInvoices}
+        onSuccess={handleAnyFinancialMutationSuccess}
       />
       <PaymentVoucherForm
         open={isVoucherOpen || Boolean(editingVoucher)}
@@ -2373,7 +2402,7 @@ export default function SalesExpensesHub() {
             setIsVoucherOpen(true);
           }
         }}
-        onSuccess={refetchVouchers}
+        onSuccess={handleAnyFinancialMutationSuccess}
         initialPartyId={voucherPrefill.partyId}
         initialDirection={voucherPrefill.direction}
         initialInvoiceNo={voucherPrefill.invoiceNo}
@@ -2390,12 +2419,20 @@ export default function SalesExpensesHub() {
             setIsRefundOpen(true);
           }
         }}
-        onSuccess={refetchRefunds}
+        onSuccess={handleAnyFinancialMutationSuccess}
       />
       <ExpenseFormModal
-        open={isExpenseOpen}
-        onOpenChange={handleModalClose(setIsExpenseOpen)}
-        onSuccess={refetchExpenses}
+        open={isExpenseOpen || Boolean(editingExpense)}
+        editingExpense={editingExpense}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingExpense(null);
+            handleModalClose(setIsExpenseOpen)(false);
+          } else {
+            setIsExpenseOpen(true);
+          }
+        }}
+        onSuccess={handleAnyFinancialMutationSuccess}
       />
 
       {/* Document Edit Audit History Panel */}
@@ -2412,6 +2449,7 @@ export default function SalesExpensesHub() {
       {/* Global Search Deep-Link Quick View: Invoice */}
       <InvoiceQuickViewDialog
         invoice={inspectedInvoice}
+        linkedRefunds={inspectedInvoice ? refundsByInvoiceId.get(String(inspectedInvoice.id)) || [] : []}
         onClose={() => setInspectedInvoice(null)}
       />
 
@@ -2428,7 +2466,7 @@ export default function SalesExpensesHub() {
         onOpenChange={(open) => {
           if (!open) setReceivingVendorRefund(null);
         }}
-        onSuccess={refetchRefunds}
+        onSuccess={handleAnyFinancialMutationSuccess}
       />
 
       {/* Delete Refund Confirmation (Reverses all ledger & transaction entries) */}

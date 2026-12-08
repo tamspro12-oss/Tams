@@ -8,11 +8,14 @@ import {
 import {
   computeInvoiceRefundAccounting,
   computeRefundServiceChargeIncome,
+  extractRefundInvoiceRef,
   getRefundClientAmount,
   getRefundServiceCharge,
   getRefundVendorAmount,
+  indexRefundsByInvoice,
   isRefundDeleted,
   isVendorRefundReceived,
+  normalizeInvoiceKey,
 } from "@/lib/refundUtils";
 
 export { KARACHI_TIMEZONE, getKarachiYmd, getKarachiTodayNoon };
@@ -136,13 +139,14 @@ export function computeFinancialMetrics({
   let overdueAmount = 0;
 
   if (hasBookingInvoices) {
-    const refundsByBookingId = new Map<string, any[]>();
-    activeRefunds.forEach((r) => {
-      if (r?.booking_id) {
-        const key = String(r.booking_id);
-        const list = refundsByBookingId.get(key) || [];
-        list.push(r);
-        refundsByBookingId.set(key, list);
+    const refundsByBookingId = indexRefundsByInvoice(invoices, activeRefunds);
+    const invoiceIdByNo = new Map<string, string>();
+    invoices.forEach((inv) => {
+      if (inv?.id) {
+        const key = normalizeInvoiceKey(inv.invoice_no || inv.invoice_number);
+        if (key && !invoiceIdByNo.has(key)) {
+          invoiceIdByNo.set(key, String(inv.id));
+        }
       }
     });
 
@@ -223,7 +227,11 @@ export function computeFinancialMetrics({
 
     // Adjust active booking sales & vendor costs for partial refunds (non-void bookings)
     activeRefunds.forEach((r) => {
-      const bookingId = r?.booking_id ? String(r.booking_id) : "";
+      let bookingId = r?.booking_id ? String(r.booking_id) : "";
+      if (!bookingId) {
+        const refKey = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+        if (refKey) bookingId = invoiceIdByNo.get(refKey) || "";
+      }
       if (!bookingId || !activeInvSet.has(bookingId)) return;
       if (String(r?.refund_type || "refund").toLowerCase() === "void") return;
       const revAmt = getRefundClientAmount(r) + getRefundServiceCharge(r);
@@ -240,7 +248,11 @@ export function computeFinancialMetrics({
     const vendorRefundMap = new Map<string, number>();
     activeRefunds.forEach((r) => {
       if (!isVendorRefundReceived(r)) return;
-      const bookingId = r?.booking_id ? String(r.booking_id) : "";
+      let bookingId = r?.booking_id ? String(r.booking_id) : "";
+      if (!bookingId) {
+        const refKey = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+        if (refKey) bookingId = invoiceIdByNo.get(refKey) || "";
+      }
       const vId = r?.vendor_id ? String(r.vendor_id) : activeInvVendorById.get(bookingId);
       if (vId) {
         vendorRefundMap.set(vId, (vendorRefundMap.get(vId) || 0) + getRefundVendorAmount(r));
@@ -429,59 +441,108 @@ export type FinancialRefreshScope =
 const SCOPE_QUERY_PREFIXES: Record<FinancialRefreshScope, readonly string[]> = {
   invoice: [
     "booking_invoices",
-    "sales_expenses_invoices",
     "dashboard_invoices",
+    "sales_expenses_invoices",
     "report_invoices",
-    "report_transactions",
-    "transactions",
-    "accounts",
-    "cash_bank_entries",
-    "agency_financial_summary",
-    "agency_overdue_invoices",
-    "parties",
     "payment_vouchers",
     "recent_payment_vouchers",
+    "voucher_linked_allocations",
+    "refunds",
+    "sales_refunds",
+    "recent_sales_refunds",
+    "report_refunds",
+    "transactions",
+    "report_transactions",
+    "accounts",
     "accounts_with_balances",
-    "agency_ledger",
-    "party_statement",
-    "party_ledger",
+    "cash_bank_entries",
+    "parties",
+    "clients",
+    "vendors",
+    "clients-paginated",
     "party_balances",
+    "party_ledger",
+    "party_statement",
+    "agency_ledger",
+    "agency_financial_summary",
+    "agency_overdue_invoices",
+    "alert_booking_invoices",
+    "alert_clients",
+    "alert_refunds",
+    "unified_portal_alerts",
+    "agency_notifications",
     "document_edit_history",
     "dashboard",
     "reports",
   ],
   voucher: [
-    "payment_vouchers",
-    "recent_payment_vouchers",
     "booking_invoices",
+    "dashboard_invoices",
     "sales_expenses_invoices",
     "report_invoices",
+    "payment_vouchers",
+    "recent_payment_vouchers",
+    "voucher_linked_allocations",
+    "refunds",
+    "sales_refunds",
+    "recent_sales_refunds",
+    "report_refunds",
+    "transactions",
     "report_transactions",
-    "parties",
+    "accounts",
     "accounts_with_balances",
-    "agency_financial_summary",
-    "agency_ledger",
-    "party_statement",
-    "party_ledger",
+    "cash_bank_entries",
+    "parties",
+    "clients",
+    "vendors",
+    "clients-paginated",
     "party_balances",
+    "party_ledger",
+    "party_statement",
+    "agency_ledger",
+    "agency_financial_summary",
+    "agency_overdue_invoices",
+    "alert_booking_invoices",
+    "alert_clients",
+    "alert_refunds",
+    "unified_portal_alerts",
+    "agency_notifications",
     "document_edit_history",
     "dashboard",
     "reports",
   ],
   refund: [
+    "booking_invoices",
+    "dashboard_invoices",
+    "sales_expenses_invoices",
+    "report_invoices",
+    "payment_vouchers",
+    "recent_payment_vouchers",
+    "voucher_linked_allocations",
     "refunds",
     "sales_refunds",
     "recent_sales_refunds",
     "report_refunds",
+    "transactions",
     "report_transactions",
-    "booking_invoices",
-    "sales_expenses_invoices",
-    "parties",
+    "accounts",
     "accounts_with_balances",
-    "agency_financial_summary",
-    "agency_ledger",
-    "party_statement",
+    "cash_bank_entries",
+    "parties",
+    "clients",
+    "vendors",
+    "clients-paginated",
+    "party_balances",
     "party_ledger",
+    "party_statement",
+    "agency_ledger",
+    "agency_financial_summary",
+    "agency_overdue_invoices",
+    "alert_booking_invoices",
+    "alert_clients",
+    "alert_refunds",
+    "unified_portal_alerts",
+    "agency_notifications",
     "document_edit_history",
     "dashboard",
     "reports",
@@ -490,10 +551,17 @@ const SCOPE_QUERY_PREFIXES: Record<FinancialRefreshScope, readonly string[]> = {
     "expenses",
     "sales_expenses",
     "report_expenses",
+    "transactions",
     "report_transactions",
+    "accounts",
     "accounts_with_balances",
+    "cash_bank_entries",
     "agency_financial_summary",
     "agency_ledger",
+    "alert_expenses",
+    "unified_portal_alerts",
+    "agency_notifications",
+    "document_edit_history",
     "dashboard",
     "reports",
   ],
@@ -548,7 +616,7 @@ export function refreshAffectedFinancialQueries(
 ): void {
   const prefixes = SCOPE_QUERY_PREFIXES[scope] || FINANCIAL_QUERY_PREFIXES;
   for (const key of prefixes) {
-    void queryClient.invalidateQueries({ queryKey: [key] });
+    void queryClient.invalidateQueries({ queryKey: [key], refetchType: "active" });
   }
 }
 

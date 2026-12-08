@@ -8,6 +8,7 @@ import {
   type PartyLedgerPartyInput,
   type PartyLedgerResult,
 } from "@/lib/partyLedger";
+import { extractRefundInvoiceRef, normalizeInvoiceKey } from "@/lib/refundUtils";
 
 export function usePartyLedger(party: PartyLedgerPartyInput | null | undefined) {
   const { data: agencyId } = useCurrentAgencyId();
@@ -78,15 +79,26 @@ export function usePartyLedger(party: PartyLedgerPartyInput | null | undefined) 
 
       const bookingInvoices: any[] = invRes.data || [];
       const partyInvoiceIds = new Set(bookingInvoices.map((i: any) => i.id));
+      const partyInvoiceNos = new Set(
+        bookingInvoices
+          .map((i: any) => normalizeInvoiceKey(i.invoice_no || i.invoice_number))
+          .filter(Boolean)
+      );
 
       // Include refunds linked directly to this party OR linked to one of this party's invoices (client or vendor side)
       const allAgencyRefunds: any[] = refRes.data || [];
-      const relevantRefunds = allAgencyRefunds.filter(
-        (r: any) =>
+      const relevantRefunds = allAgencyRefunds.filter((r: any) => {
+        if (
           r.party_id === partyId ||
           r.client_id === partyId ||
+          r.vendor_id === partyId ||
           (r.booking_id && partyInvoiceIds.has(r.booking_id))
-      );
+        ) {
+          return true;
+        }
+        const refInv = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+        return Boolean(refInv && partyInvoiceNos.has(refInv));
+      });
 
       // Ignore missing optional table error for refund_void_records / opening_balances if not present
       const refundVoidRecords: any[] = voidRecRes.error ? [] : voidRecRes.data || [];

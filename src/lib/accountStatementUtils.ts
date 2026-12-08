@@ -1,6 +1,7 @@
 import { getInvoiceOverdueInfo } from "@/lib/overdueUtils";
 import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
 import { getDateRangeYmd, type DateRangePreset } from "@/lib/dateFilterUtils";
+import { computeInvoiceRefundAccounting, indexRefundsByInvoice } from "@/lib/refundUtils";
 import { matchesSmartSearch, stripAgencyCodeSegment } from "@/lib/searchUtils";
 import type { StatementRow } from "@/lib/reportPdfGenerator";
 
@@ -411,6 +412,7 @@ export function buildAccountStatementRows({
   detailedView = false,
 }: BuildAccountStatementParams): AccountStatementLedgerRow[] {
   const { resolveParty } = createPartyLookups(parties);
+  const refundsByInvoiceId = indexRefundsByInvoice(rawInvoices, rawRefunds);
 
   const buildInvoiceRow = (inv: any, isDetailed: boolean): AccountStatementLedgerRow => {
     const relPartyName = extractPartyNameFromRelation(inv.party);
@@ -435,27 +437,30 @@ export function buildAccountStatementRows({
     const candidateVendorNames = [relVendorName, inv.vendor_name].filter(Boolean);
     const vendorParty = resolveParty([inv.vendor_id], candidateVendorNames);
 
+    const linkedRefunds = inv?.id ? refundsByInvoiceId.get(String(inv.id)) || [] : [];
+    const acct = computeInvoiceRefundAccounting(inv, linkedRefunds);
+
     const service = inv.service || "Ticket";
     const displayPartyName =
       clientParty.resolvedName || candidateClientNames[0] || "";
-    const description = `${service} Booking - ${displayPartyName}`;
+    const refTag =
+      acct.refundRefs.length > 0 ? ` (${acct.refundRefs.join(", ")})` : "";
+    const description = `${service} Booking - ${displayPartyName}${refTag}`;
     const voucherNo =
       inv.invoice_no ||
       inv.invoice_number ||
       `INV-${String(inv.id || "").slice(0, 4).toUpperCase()}`;
 
-    const clientAmount = Number(inv.client_amount) || 0;
-    const paidAmount = Number(inv.paid_amount) || 0;
-    const debit = clientAmount;
-    const credit = isDetailed ? 0 : paidAmount;
+    const debit = isDetailed ? acct.originalTotal : acct.adjustedTotal;
+    const credit = isDetailed ? 0 : acct.netPaid;
 
     const overdueDays = getOverdueDaysForInvoice(inv);
     const overdueStatus =
       overdueDays && overdueDays > 0 ? `${overdueDays}d Overdue` : "Current";
 
-    const voided = isInvoiceVoidedOrRefunded(inv);
-    const rawStatus = String(inv.payment_status || "").trim().toLowerCase();
-    const isUnpaid = !voided && rawStatus !== "paid" && clientAmount - paidAmount > 0;
+    const voided = acct.isFullCancellation || isInvoiceVoidedOrRefunded(inv);
+    const rawStatus = acct.status;
+    const isUnpaid = !voided && rawStatus !== "paid" && acct.remaining > 0;
 
     const partyKeys = Array.from(new Set([...clientParty.keys, ...vendorParty.keys]));
 

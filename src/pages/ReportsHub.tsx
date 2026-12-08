@@ -47,9 +47,9 @@ import {
   computeRefundServiceChargeIncome,
   getRefundClientAmount,
   getRefundServiceCharge,
-  getRefundVendorAmount,
   isRefundDeleted,
 } from "@/lib/refundUtils";
+import { enrichInvoicesWithRefunds } from "@/lib/salesAccountingSelector";
 import {
   buildAccountStatementRows,
   filterAccountStatementRows,
@@ -506,9 +506,15 @@ export default function ReportsHub() {
     );
   };
 
+  // Enrich invoices using the single-source-of-truth refund selector
+  const enrichedInvoices = useMemo(
+    () => enrichInvoicesWithRefunds(rawInvoices, rawRefunds),
+    [rawInvoices, rawRefunds]
+  );
+
   // Apply Shared Filters across Invoices
   const filteredInvoices = useMemo(() => {
-    return rawInvoices.filter((inv: any) => {
+    return enrichedInvoices.filter((inv: any) => {
       // Date filter
       if (!isDateInRange(inv.invoice_date)) return false;
 
@@ -537,7 +543,7 @@ export default function ReportsHub() {
       }
       return true;
     });
-  }, [rawInvoices, filters]);
+  }, [enrichedInvoices, filters]);
 
   // Filtered Expenses
   const filteredExpenses = useMemo(() => {
@@ -576,45 +582,47 @@ export default function ReportsHub() {
   }, [rawRefunds, filters]);
 
   const activeFilteredInvoices = useMemo(
-    () => filteredInvoices.filter((inv: any) => !isInvoiceVoidedOrRefunded(inv)),
+    () =>
+      filteredInvoices.filter(
+        (inv: any) => !inv.is_full_cancellation && !isInvoiceVoidedOrRefunded(inv)
+      ),
     [filteredInvoices]
   );
 
   const statusFilter = filters.status as string;
   const bookingReportInvoices = useMemo(
     () =>
-      statusFilter === "void" || statusFilter === "refunded"
+      statusFilter === "void" ||
+      statusFilter === "refunded" ||
+      statusFilter === "partially_refunded"
         ? filteredInvoices
         : activeFilteredInvoices,
     [filteredInvoices, activeFilteredInvoices, statusFilter]
   );
 
-  // Aggregate Metrics for Top Totals Bar & Financial Statement (voided/refunded bookings excluded)
-  const partialRefundAdjustments = useMemo(() => {
-    const activeIds = new Set(activeFilteredInvoices.map((i: any) => i.id));
-    let salesReduction = 0;
-    let costReduction = 0;
-    for (const r of filteredRefunds) {
-      if (!r || isRefundDeleted(r)) continue;
-      if (!r.booking_id || !activeIds.has(r.booking_id)) continue;
-      if (String((r as any).refund_type || "refund").toLowerCase() === "void") continue;
-      salesReduction += getRefundClientAmount(r) + getRefundServiceCharge(r);
-      costReduction += getRefundVendorAmount(r);
-    }
-    return { salesReduction, costReduction };
-  }, [activeFilteredInvoices, filteredRefunds]);
-
+  // Aggregate Metrics for Top Totals Bar & Financial Statement (single source of truth)
   const totalInvoiced = useMemo(
     () =>
-      activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.client_amount) || 0), 0) -
-      partialRefundAdjustments.salesReduction,
-    [activeFilteredInvoices, partialRefundAdjustments.salesReduction]
+      activeFilteredInvoices.reduce(
+        (sum: number, i: any) =>
+          sum +
+          Math.max(
+            0,
+            (Number(i.original_client_amount ?? i.client_amount) || 0) -
+              ((Number(i.refunded_amount) || 0) + (Number(i.service_charge_retained) || 0))
+          ),
+        0
+      ),
+    [activeFilteredInvoices]
   );
   const totalCost = useMemo(
     () =>
-      activeFilteredInvoices.reduce((sum: number, i: any) => sum + (Number(i.vendor_payable) || 0), 0) -
-      partialRefundAdjustments.costReduction,
-    [activeFilteredInvoices, partialRefundAdjustments.costReduction]
+      activeFilteredInvoices.reduce(
+        (sum: number, i: any) =>
+          sum + Math.max(0, Number(i.net_vendor_payable ?? i.vendor_payable) || 0),
+        0
+      ),
+    [activeFilteredInvoices]
   );
   const totalProfit = useMemo(
     () => totalInvoiced - totalCost,
@@ -1021,7 +1029,7 @@ export default function ReportsHub() {
         if (!isDateInRange(t.date)) return false;
         if (dailyAccountType === "cash" && t.method !== "cash") return false;
         if (dailyAccountType === "bank" && t.method !== "bank") return false;
-        return t.type === "payment_out" || t.type === "expense";
+        return t.type === "payment_out" || t.type === "expense" || t.type === "refund";
       }),
     [rawTransactions, filters, dailyAccountType]
   );
@@ -2349,10 +2357,8 @@ export default function ReportsHub() {
                             };
                             curr.count += 1;
                             curr.revenue += Number(inv.client_amount) || 0;
-                            curr.cost += Number(inv.vendor_payable) || 0;
-                            curr.profit +=
-                              Number(inv.profit) ||
-                              (Number(inv.client_amount) || 0) - (Number(inv.vendor_payable) || 0);
+                            curr.cost += Number(inv.net_vendor_payable ?? inv.vendor_payable) || 0;
+                            curr.profit += Number(inv.net_profit ?? inv.profit) || 0;
                             monthMap.set(mKey, curr);
                           });
                           return Array.from(monthMap.values()).sort((a, b) =>
@@ -2435,10 +2441,8 @@ export default function ReportsHub() {
                           };
                           curr.count += 1;
                           curr.revenue += Number(inv.client_amount) || 0;
-                          curr.cost += Number(inv.vendor_payable) || 0;
-                          curr.profit +=
-                            Number(inv.profit) ||
-                            (Number(inv.client_amount) || 0) - (Number(inv.vendor_payable) || 0);
+                          curr.cost += Number(inv.net_vendor_payable ?? inv.vendor_payable) || 0;
+                          curr.profit += Number(inv.net_profit ?? inv.profit) || 0;
                           curr.items.push(inv);
                           monthMap.set(mKey, curr);
                         });

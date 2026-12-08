@@ -12,6 +12,8 @@ import {
   getKarachiYmd,
   isInvoiceVoidedOrRefunded,
 } from "@/lib/accountingEngine";
+import { enrichInvoicesWithRefunds } from "@/lib/salesAccountingSelector";
+import { getRefundVendorAmount, isVendorRefundPending } from "@/lib/refundUtils";
 import {
   fetchAgencyBookingInvoices,
   fetchAgencyClients,
@@ -311,12 +313,11 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
 
     // A. CLIENT PAYMENT & OVERDUE INVOICES
     const processedInvoiceNos = new Set<string>();
+    const enrichedBookingInvoices = enrichInvoicesWithRefunds(bookingInvoices, refunds);
 
-    bookingInvoices.forEach((inv: any) => {
-      if (isInvoiceVoidedOrRefunded(inv)) return;
-      const clientAmt = Number(inv.client_amount) || 0;
-      const paidAmt = Number(inv.paid_amount) || 0;
-      const remaining = Math.max(0, clientAmt - paidAmt);
+    enrichedBookingInvoices.forEach((inv: any) => {
+      if (inv.is_full_cancellation || isInvoiceVoidedOrRefunded(inv)) return;
+      const remaining = Math.max(0, Number(inv.remaining_amount) || 0);
       if (remaining <= 0 || inv.payment_status === "paid") return;
 
       processedInvoiceNos.add(inv.invoice_no);
@@ -490,7 +491,8 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
 
     // C. UPCOMING FLIGHT & UMRAH DEPARTURES (within daysBeforeDeparture)
     if (preferences.upcomingDeparture) {
-      bookingInvoices.forEach((inv: any) => {
+      enrichedBookingInvoices.forEach((inv: any) => {
+        if (inv.is_full_cancellation || isInvoiceVoidedOrRefunded(inv)) return;
         const details = inv.more_details || {};
         const flightDate = details.flight_date || details.departure_date;
         if (!flightDate) return;
@@ -597,27 +599,31 @@ export function useUnifiedAlerts(options?: UseUnifiedAlertsOptions) {
 
     // E. PENDING REFUNDS FROM VENDOR
     if (preferences.pendingRefund) {
-      refunds.slice(0, 3).forEach((rf: any) => {
-        const id = `refund-${rf.id}`;
-        list.push({
-          id,
-          title: `Pending Refund: ${rf.refund_no || "Refund Record"}`,
-          description: `Tracked customer refund of PKR ${Number(rf.refund_amount || 0).toLocaleString()} (${rf.reason || "Processed"}).`,
-          type: "accounts",
-          priority: "info",
-          sourceId: rf.id,
-          sourceType: "refund",
-          amount: Number(rf.refund_amount || 0),
-          isRead: readIds.has(id),
-          isDone: doneIds.has(id),
-          snoozedUntil: snoozeMap[id] || null,
-          createdAt: rf.created_at || todayStr,
-          mainAction: {
-            label: "Open Refund",
-            url: `/app/sales-expenses?tab=refunds-voids`,
-          },
+      refunds
+        .filter((rf: any) => isVendorRefundPending(rf))
+        .slice(0, 10)
+        .forEach((rf: any) => {
+          const vendorAmt = getRefundVendorAmount(rf);
+          const id = `refund-${rf.id}`;
+          list.push({
+            id,
+            title: `Pending Vendor Refund: ${rf.refund_no || "Refund Record"}`,
+            description: `Pending supplier recovery of PKR ${vendorAmt.toLocaleString()} (${rf.reason || "Refund"}).`,
+            type: "accounts",
+            priority: "due_today",
+            sourceId: rf.id,
+            sourceType: "refund",
+            amount: vendorAmt,
+            isRead: readIds.has(id),
+            isDone: doneIds.has(id),
+            snoozedUntil: snoozeMap[id] || null,
+            createdAt: rf.created_at || todayStr,
+            mainAction: {
+              label: "Receive Refund",
+              url: `/app/sales-expenses?tab=refunds-voids&search=${encodeURIComponent(rf.refund_no || "")}`,
+            },
+          });
         });
-      });
     }
 
     // F. QUERY & QUOTE FOLLOW-UPS DUE

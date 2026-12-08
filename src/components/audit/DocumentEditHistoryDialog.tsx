@@ -41,6 +41,7 @@ const DOC_TYPE_TITLES: Record<EditableDocumentType, string> = {
   booking_invoice: "Booking Invoice",
   payment_voucher: "Payment Voucher",
   refund: "Refund / Void",
+  expense: "Operating Expense",
 };
 
 export const DocumentEditHistoryDialog: React.FC<DocumentEditHistoryDialogProps> = ({

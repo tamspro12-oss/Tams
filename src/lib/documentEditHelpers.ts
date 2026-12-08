@@ -9,7 +9,11 @@ import {
   type TripType,
 } from "@/lib/serviceDefinitions";
 
-export type EditableDocumentType = "booking_invoice" | "payment_voucher" | "refund";
+export type EditableDocumentType =
+  | "booking_invoice"
+  | "payment_voucher"
+  | "refund"
+  | "expense";
 
 export interface DocumentEditHistoryEntry {
   id: string;
@@ -72,6 +76,9 @@ export function canEditSalesDocument(
       moduleAllowsWrite(perms, "clients") ||
       moduleAllowsWrite(perms, "vendors")
     );
+  }
+  if (docType === "expense") {
+    return moduleAllowsWrite(perms, "expenses");
   }
   return (
     moduleAllowsWrite(perms, "bookings") ||
@@ -738,6 +745,10 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
   vendor_refund_amount: "Supplier Refund (PKR)",
   deductions: "Deductions (PKR)",
   reason: "Refund / Void Reason",
+  expense_date: "Expense Date",
+  expense_type: "Category",
+  is_recurring: "Recurring",
+  recurring_frequency: "Frequency",
 };
 
 const MONETARY_FIELDS = new Set([
@@ -832,5 +843,276 @@ export function formatPdfEditedNote(
   if (!isEdited) return null;
   const formatted = formatEditedDateShort(lastEditedAt);
   return formatted ? `Edited on ${formatted}` : "Edited";
+}
+
+// -----------------------------------------------------------------------------
+// Expense Edit Hydration & Diff Evaluation
+// -----------------------------------------------------------------------------
+
+export type ExpenseFrequency = "Daily" | "Weekly" | "Monthly" | "Yearly";
+
+export interface ExpenseEditSnapshot {
+  expenseDate: string;
+  category: string;
+  amount: number;
+  paymentMode: "cash" | "bank";
+  selectedBank: string;
+  billRef: string;
+  notes: string;
+  isRecurring: boolean;
+  frequency: ExpenseFrequency;
+}
+
+function normalizeExpenseFrequency(raw?: string | null): ExpenseFrequency {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "daily") return "Daily";
+  if (s === "weekly") return "Weekly";
+  if (s === "yearly") return "Yearly";
+  return "Monthly";
+}
+
+export function parseExpenseMetadataFromNotes(rawNotes?: string | null): {
+  isRecurringFromNotes: boolean;
+  frequencyFromNotes: ExpenseFrequency | null;
+  bankFromNotes: string;
+  billRefFromNotes: string;
+  cleanNotes: string;
+} {
+  const text = String(rawNotes || "").trim();
+  if (!text) {
+    return {
+      isRecurringFromNotes: false,
+      frequencyFromNotes: null,
+      bankFromNotes: "",
+      billRefFromNotes: "",
+      cleanNotes: "",
+    };
+  }
+
+  let isRecurringFromNotes = false;
+  let frequencyFromNotes: ExpenseFrequency | null = null;
+  let bankFromNotes = "";
+  let billRefFromNotes = "";
+  const cleanParts: string[] = [];
+
+  for (const rawPart of text.split(/\s+—\s+|\s+\|\s+/)) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const recMatch = part.match(/^\[Recurring\s+([^\]]+)\]$/i);
+    if (recMatch) {
+      isRecurringFromNotes = true;
+      frequencyFromNotes = normalizeExpenseFrequency(recMatch[1]);
+      continue;
+    }
+    const bankMatch = part.match(/^Bank:\s*(.+)$/i);
+    if (bankMatch) {
+      bankFromNotes = bankMatch[1].trim();
+      continue;
+    }
+    const billMatch = part.match(/^Bill\/Ref:\s*(.+)$/i);
+    if (billMatch) {
+      billRefFromNotes = billMatch[1].trim();
+      continue;
+    }
+    cleanParts.push(part);
+  }
+
+  return {
+    isRecurringFromNotes,
+    frequencyFromNotes,
+    bankFromNotes,
+    billRefFromNotes,
+    cleanNotes: cleanParts.join(" — "),
+  };
+}
+
+export function buildEditedExpenseNotes(params: {
+  isRecurring: boolean;
+  frequency: ExpenseFrequency;
+  paymentMode: "cash" | "bank";
+  selectedBank: string;
+  billRef: string;
+  notes: string;
+}): string | null {
+  const { isRecurring, frequency, paymentMode, selectedBank, billRef, notes } = params;
+  const parsed = parseExpenseMetadataFromNotes(notes);
+  const parts = [
+    isRecurring ? `[Recurring ${frequency}]` : null,
+    !isRecurring && paymentMode === "bank" && selectedBank.trim()
+      ? `Bank: ${selectedBank.trim()}`
+      : null,
+    billRef.trim() ? `Bill/Ref: ${billRef.trim()}` : null,
+    parsed.cleanNotes.trim() || null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" — ") : null;
+}
+
+export function hydrateExpenseForEdit(
+  e: any,
+  accounts: Array<{ id: string; type: string; name: string }> = []
+): {
+  expenseDate: string;
+  category: string;
+  amount: string;
+  paymentMode: "cash" | "bank";
+  selectedBank: string;
+  billRef: string;
+  notes: string;
+  expenseMode: "normal" | "recurring";
+  frequency: ExpenseFrequency;
+  initialSnapshot: ExpenseEditSnapshot;
+} {
+  const parsed = parseExpenseMetadataFromNotes(e?.notes);
+  const expenseDate = String(
+    e?.expense_date || (e?.created_at ? String(e.created_at).slice(0, 10) : getKarachiYmd())
+  ).slice(0, 10);
+  const category = String(e?.expense_type || e?.category || "Rent").trim() || "Rent";
+  const amountNum = Number(e?.amount) || 0;
+  const paymentMode: "cash" | "bank" =
+    String(e?.payment_mode || "cash").toLowerCase() === "bank" ? "bank" : "cash";
+  const matchedAcc = accounts.find(
+    (a) =>
+      a.type === "bank" &&
+      (a.id === e?.account_id ||
+        a.name.trim().toLowerCase() === String(e?.bank_name || parsed.bankFromNotes).trim().toLowerCase())
+  );
+  const selectedBank =
+    paymentMode === "bank"
+      ? String(e?.bank_name || parsed.bankFromNotes || matchedAcc?.name || "").trim()
+      : "";
+  const isRecurring =
+    Boolean(e?.is_recurring && !e?.recurring_parent_id) || parsed.isRecurringFromNotes;
+  const frequency = normalizeExpenseFrequency(
+    e?.recurring_frequency || parsed.frequencyFromNotes || "Monthly"
+  );
+  const billRef = String(e?.bill_ref || parsed.billRefFromNotes || "").trim();
+  const cleanNotes = parsed.cleanNotes;
+
+  return {
+    expenseDate,
+    category,
+    amount: String(amountNum),
+    paymentMode,
+    selectedBank,
+    billRef,
+    notes: cleanNotes,
+    expenseMode: isRecurring ? "recurring" : "normal",
+    frequency,
+    initialSnapshot: {
+      expenseDate,
+      category,
+      amount: amountNum,
+      paymentMode,
+      selectedBank,
+      billRef,
+      notes: cleanNotes,
+      isRecurring,
+      frequency,
+    },
+  };
+}
+
+export function evaluateExpenseEdit(
+  initial: ExpenseEditSnapshot,
+  draft: {
+    expenseDate: string;
+    category: string;
+    amount: number;
+    paymentMode: "cash" | "bank";
+    selectedBank: string;
+    billRef: string;
+    notes: string;
+    isRecurring: boolean;
+    frequency: ExpenseFrequency;
+  },
+  editReason: string
+): {
+  ok: boolean;
+  error?: string;
+  noChanges: boolean;
+  affectsLedger: boolean;
+  changedFields: string[];
+} {
+  const nextDate = (draft.expenseDate || "").trim();
+  const nextCategory = (draft.category || "").trim();
+  const nextBank = draft.paymentMode === "bank" ? (draft.selectedBank || "").trim() : "";
+  const nextBillRef = (draft.billRef || "").trim();
+  const nextNotes = parseExpenseMetadataFromNotes(draft.notes).cleanNotes.trim();
+  const changedFields: string[] = [];
+
+  if (nextDate !== initial.expenseDate) changedFields.push("expense_date");
+  if (nextCategory !== initial.category) changedFields.push("expense_type");
+  if (draft.amount !== initial.amount) changedFields.push("amount");
+  if (draft.paymentMode !== initial.paymentMode) changedFields.push("payment_mode");
+  if (nextBank !== initial.selectedBank) changedFields.push("bank_name");
+  if (draft.isRecurring !== initial.isRecurring) changedFields.push("is_recurring");
+  if (draft.isRecurring && draft.frequency !== initial.frequency) {
+    changedFields.push("recurring_frequency");
+  }
+  if (nextBillRef !== initial.billRef || nextNotes !== initial.notes) {
+    changedFields.push("notes");
+  }
+
+  if (changedFields.length === 0) {
+    return {
+      ok: true,
+      noChanges: true,
+      affectsLedger: false,
+      changedFields: [],
+    };
+  }
+
+  if (!editReason.trim()) {
+    return {
+      ok: false,
+      error: "Please enter a reason for this edit.",
+      noChanges: false,
+      affectsLedger: false,
+      changedFields,
+    };
+  }
+
+  if (!nextCategory) {
+    return {
+      ok: false,
+      error: "Please select or enter an expense category.",
+      noChanges: false,
+      affectsLedger: false,
+      changedFields,
+    };
+  }
+
+  if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
+    return {
+      ok: false,
+      error: "Expense amount must be greater than zero.",
+      noChanges: false,
+      affectsLedger: false,
+      changedFields,
+    };
+  }
+
+  if (draft.paymentMode === "bank" && !nextBank) {
+    return {
+      ok: false,
+      error: "Please select a bank account.",
+      noChanges: false,
+      affectsLedger: false,
+      changedFields,
+    };
+  }
+
+  const affectsLedger =
+    draft.amount !== initial.amount ||
+    draft.paymentMode !== initial.paymentMode ||
+    nextBank !== initial.selectedBank ||
+    nextDate !== initial.expenseDate;
+
+  return {
+    ok: true,
+    noChanges: false,
+    affectsLedger,
+    changedFields,
+  };
 }
 

@@ -3,6 +3,11 @@ import autoTable from "jspdf-autotable";
 import { format } from "date-fns";
 import { formatPdfEditedNote } from "@/lib/documentEditHelpers";
 import {
+  computeInvoiceRefundAccounting,
+  getRefundClientAmount,
+  getRefundServiceCharge,
+} from "@/lib/refundUtils";
+import {
   getServiceDisplayLabel,
   normalizeServiceType,
 } from "@/lib/serviceDefinitions";
@@ -61,6 +66,19 @@ export interface BookingPdfData {
   clientAmount: number;
   paidAmount: number;
   balanceDue: number;
+  originalAmount?: number;
+  grossPaidAmount?: number;
+  refundedAmount?: number;
+  serviceChargeRetained?: number;
+  refundRefs?: string[];
+  refundDetails?: Array<{
+    refundNo: string;
+    refundDate?: string;
+    actionType: "refund" | "void";
+    clientRefundAmount: number;
+    serviceCharge: number;
+    reason?: string;
+  }>;
   currency?: string;
   notes?: string;
   isEdited?: boolean;
@@ -171,14 +189,63 @@ function resolveEffectiveBranding(data: BookingPdfData): AgencyBranding {
 
 export function buildBookingPdfDataFromInvoice(
   inv: any,
-  branding: AgencyBranding
+  branding: AgencyBranding,
+  linkedRefunds?: any[]
 ): BookingPdfData {
-  const clientAmount = Number(inv?.client_amount) || 0;
-  const paidAmount = Number(inv?.paid_amount) || 0;
-  const balanceDue =
-    inv?.remaining_amount !== undefined && inv?.remaining_amount !== null
-      ? Number(inv.remaining_amount) || 0
-      : Math.max(0, clientAmount - paidAmount);
+  const raw = inv?._rawInvoice || inv;
+  const refs: any[] = linkedRefunds ?? inv?._linkedRefunds ?? [];
+
+  let originalAmount: number;
+  let grossPaidAmount: number;
+  let clientAmount: number;
+  let paidAmount: number;
+  let balanceDue: number;
+  let refundedAmount: number;
+  let serviceChargeRetained: number;
+  let paymentStatus: string;
+  let isVoid: boolean;
+  let refundRefs: string[];
+
+  if (refs.length > 0) {
+    const acct = computeInvoiceRefundAccounting(raw, refs);
+    originalAmount = acct.originalTotal;
+    grossPaidAmount = acct.paidAmount;
+    clientAmount = acct.adjustedTotal;
+    paidAmount = acct.netPaid;
+    balanceDue = acct.remaining;
+    refundedAmount = acct.refundedAmount;
+    serviceChargeRetained = acct.serviceCharge;
+    paymentStatus = acct.status;
+    isVoid = acct.isFullCancellation;
+    refundRefs = acct.refundRefs;
+  } else {
+    originalAmount = Math.max(0, Number(inv?.original_client_amount ?? raw?.client_amount ?? inv?.client_amount) || 0);
+    grossPaidAmount = Math.max(0, Number(inv?.gross_paid_amount ?? raw?.paid_amount ?? inv?.paid_amount) || 0);
+    clientAmount = Math.max(0, Number(inv?.client_amount) || 0);
+    paidAmount = Math.max(0, Number(inv?.paid_amount) || 0);
+    balanceDue =
+      inv?.remaining_amount !== undefined && inv?.remaining_amount !== null
+        ? Math.max(0, Number(inv.remaining_amount) || 0)
+        : Math.max(0, clientAmount - paidAmount);
+    refundedAmount = Math.max(0, Number(inv?.refunded_amount) || 0);
+    serviceChargeRetained = Math.max(0, Number(inv?.service_charge_retained) || 0);
+    paymentStatus = cleanStr(inv?.payment_status || raw?.payment_status);
+    isVoid = Boolean(inv?.is_void || inv?.is_full_cancellation);
+    refundRefs = Array.isArray(inv?.refund_refs) ? inv.refund_refs : [];
+  }
+
+  const refundDetails = refs.map((r: any) => ({
+    refundNo:
+      cleanStr(r?.refund_no || r?.reference_no) ||
+      (r?.id ? `RF-${String(r.id).slice(0, 6).toUpperCase()}` : "RF"),
+    refundDate: cleanStr(r?.refund_date || r?.created_at?.slice?.(0, 10)) || undefined,
+    actionType: (String(r?.refund_type || r?.action_type || "").toLowerCase() === "void"
+      ? "void"
+      : "refund") as "refund" | "void",
+    clientRefundAmount: getRefundClientAmount(r),
+    serviceCharge: getRefundServiceCharge(r),
+    reason: cleanStr(r?.reason) || undefined,
+  }));
 
   return {
     invoiceNo: cleanStr(inv?.invoice_no || inv?.invoice_number || inv?.booking_ref),
@@ -202,11 +269,17 @@ export function buildBookingPdfDataFromInvoice(
       inv?.more_details && typeof inv.more_details === "object"
         ? inv.more_details
         : null,
-    paymentStatus: cleanStr(inv?.payment_status) || undefined,
-    isVoid: Boolean(inv?.is_void),
+    paymentStatus: paymentStatus || undefined,
+    isVoid,
+    originalAmount,
+    grossPaidAmount,
     clientAmount,
     paidAmount,
     balanceDue,
+    refundedAmount,
+    serviceChargeRetained,
+    refundRefs,
+    refundDetails: refundDetails.length > 0 ? refundDetails : undefined,
     currency: cleanStr(inv?.currency) || "PKR",
     notes: cleanStr(inv?.notes) || undefined,
     isEdited: Boolean(inv?.is_edited),
@@ -1207,6 +1280,16 @@ export function buildBookingInvoicePdfDoc(data: BookingPdfData): jsPDF {
   doc.rect(0, 29, pageWidth, 1.5, "F");
 
   let y = 40;
+  const normStatus = cleanStr(data.paymentStatus).toLowerCase();
+  const isRefunded = normStatus === "refunded";
+  const isPartialRefund = normStatus === "partially_refunded";
+  const isVoided = (Boolean(data.isVoid) && !isRefunded) || normStatus === "void" || normStatus === "cancelled";
+  const refundedAmt = Math.max(0, Number(data.refundedAmount) || 0);
+  const serviceCharge = Math.max(0, Number(data.serviceChargeRetained) || 0);
+  const hasRefundInfo =
+    isRefunded || isPartialRefund || isVoided || refundedAmt > 0 || serviceCharge > 0;
+  const refundRefsList = (data.refundRefs || []).filter(Boolean);
+
   // Invoice Meta
   doc.setTextColor(...TEXT_BODY);
   doc.setFontSize(9);
@@ -1216,28 +1299,62 @@ export function buildBookingInvoicePdfDoc(data: BookingPdfData): jsPDF {
   doc.text(`Date: ${data.invoiceDate}`, 14, y + 5.5);
   doc.text(`Currency: ${data.currency || "PKR"}`, 14, y + 11);
 
+  if (hasRefundInfo) {
+    const stampLabel = isRefunded
+      ? "REFUNDED"
+      : isPartialRefund
+        ? "PARTIALLY REFUNDED"
+        : isVoided
+          ? "VOIDED"
+          : "REFUNDED";
+    const stampFill: RgbTuple = isPartialRefund ? [243, 232, 255] : [254, 226, 226];
+    const stampBorder: RgbTuple = isPartialRefund ? [126, 34, 206] : [185, 28, 28];
+    const stampW = stampLabel.length > 12 ? 42 : 30;
+    const stampX = 76;
+    doc.setFillColor(...stampFill);
+    doc.setDrawColor(...stampBorder);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(stampX, y - 4, stampW, 8.5, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...stampBorder);
+    doc.text(stampLabel, stampX + stampW / 2, y + 1.5, { align: "center" });
+    if (refundRefsList.length > 0) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...TEXT_MUTED);
+      doc.text(`Ref: ${refundRefsList.join(", ")}`, stampX, y + 8.5);
+    }
+    doc.setTextColor(...TEXT_BODY);
+  }
+
   // Bill To (Right aligned)
   doc.setFont("helvetica", "bold");
-  doc.text("BILL TO:", 120, y);
+  doc.setFontSize(9);
+  doc.text("BILL TO:", 128, y);
   doc.setFont("helvetica", "normal");
-  doc.text(data.clientName, 120, y + 5.5);
-  if (data.clientPhone) doc.text(`Phone: ${data.clientPhone}`, 120, y + 11);
-  if (data.clientAddress) doc.text(`Address: ${data.clientAddress}`, 120, y + 16.5);
+  doc.text(data.clientName, 128, y + 5.5);
+  if (data.clientPhone) doc.text(`Phone: ${data.clientPhone}`, 128, y + 11);
+  if (data.clientAddress) doc.text(`Address: ${data.clientAddress}`, 128, y + 16.5);
 
   y += 26;
 
   // Invoice Items Table
   const paxCount = data.passengers?.length || 1;
   const curr = data.currency || "PKR";
+  const displayLineTotal =
+    data.originalAmount !== undefined && data.originalAmount > 0
+      ? data.originalAmount
+      : data.clientAmount;
   const items = [
     [
       1,
       `${data.service} Service - ${data.pnr ? `PNR: ${data.pnr}` : "Booking"}`,
       paxCount,
-      (data.clientAmount / paxCount).toLocaleString(undefined, {
+      (displayLineTotal / paxCount).toLocaleString(undefined, {
         minimumFractionDigits: 2,
       }),
-      data.clientAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }),
+      displayLineTotal.toLocaleString(undefined, { minimumFractionDigits: 2 }),
     ],
   ];
 
@@ -1263,31 +1380,126 @@ export function buildBookingInvoicePdfDoc(data: BookingPdfData): jsPDF {
 
   y = (doc as any).lastAutoTable.finalY + 10;
 
+  if (hasRefundInfo && ((data.refundDetails && data.refundDetails.length > 0) || refundRefsList.length > 0)) {
+    const detailsList = data.refundDetails && data.refundDetails.length > 0
+      ? data.refundDetails
+      : [{
+          refundNo: refundRefsList[0] || "Refund",
+          refundDate: undefined,
+          actionType: (isVoided ? "void" : "refund") as "refund" | "void",
+          clientRefundAmount: refundedAmt,
+          serviceCharge,
+          reason: undefined,
+        }];
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...accentRgb);
+    doc.text("REFUND / ADJUSTMENT DETAILS", 14, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      head: [["Ref #", "Date", "Reason", `Refunded (${curr})`, `Service Chg (${curr})`]],
+      body: detailsList.map((d) => [
+        d.refundNo,
+        d.refundDate || "—",
+        d.reason || (d.actionType === "void" ? "Booking Void" : "Refund"),
+        d.clientRefundAmount.toLocaleString(),
+        d.serviceCharge > 0 ? d.serviceCharge.toLocaleString() : "—",
+      ]),
+      headStyles: {
+        fillColor: [109, 40, 217],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+        fontSize: 8,
+      },
+      bodyStyles: { textColor: TEXT_BODY, fontSize: 8 },
+      columnStyles: {
+        3: { halign: "right" },
+        4: { halign: "right" },
+      },
+      margin: { left: 14, right: 14 },
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 8;
+  }
+
   // Financial Summary Box
   const summaryX = 110;
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_BODY);
-  doc.text("Invoice Total:", summaryX, y);
-  doc.text(`${curr} ${data.clientAmount.toLocaleString()}`, 196, y, {
-    align: "right",
-  });
 
-  doc.text("Amount Received:", summaryX, y + 6);
-  doc.text(`${curr} ${data.paidAmount.toLocaleString()}`, 196, y + 6, {
-    align: "right",
-  });
+  if (hasRefundInfo) {
+    const origAmt =
+      data.originalAmount !== undefined && data.originalAmount > 0
+        ? data.originalAmount
+        : data.clientAmount;
+    const grossPaid =
+      data.grossPaidAmount !== undefined ? data.grossPaidAmount : data.paidAmount + refundedAmt;
 
-  doc.setDrawColor(...accentRgb);
-  doc.setLineWidth(0.5);
-  doc.line(summaryX, y + 9, 196, y + 9);
+    doc.text("Original Invoice Amount:", summaryX, y);
+    doc.text(`${curr} ${origAmt.toLocaleString()}`, 196, y, { align: "right" });
+    y += 6;
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...TEXT_DARK);
-  doc.text("Balance Due:", summaryX, y + 15);
-  doc.text(`${curr} ${data.balanceDue.toLocaleString()}`, 196, y + 15, {
-    align: "right",
-  });
+    doc.text("Payments Received:", summaryX, y);
+    doc.text(`${curr} ${grossPaid.toLocaleString()}`, 196, y, { align: "right" });
+    y += 6;
+
+    if (refundedAmt > 0) {
+      const refLabel = refundRefsList.length > 0
+        ? `Refunded (${refundRefsList[0]}):`
+        : "Refunded to Client:";
+      doc.setTextColor(185, 28, 28);
+      doc.text(refLabel, summaryX, y);
+      doc.text(`- ${curr} ${refundedAmt.toLocaleString()}`, 196, y, { align: "right" });
+      doc.setTextColor(...TEXT_BODY);
+      y += 6;
+    }
+
+    if (serviceCharge > 0) {
+      doc.text("Service Charge / Deductions:", summaryX, y);
+      doc.text(`${curr} ${serviceCharge.toLocaleString()}`, 196, y, { align: "right" });
+      y += 6;
+    }
+
+    doc.text("Net Invoice Amount:", summaryX, y);
+    doc.text(`${curr} ${data.clientAmount.toLocaleString()}`, 196, y, { align: "right" });
+    y += 3.5;
+
+    doc.setDrawColor(...accentRgb);
+    doc.setLineWidth(0.5);
+    doc.line(summaryX, y, 196, y);
+    y += 6;
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...(data.balanceDue === 0 ? ([5, 150, 105] as RgbTuple) : TEXT_DARK));
+    doc.text("Final Balance Due:", summaryX, y);
+    doc.text(`${curr} ${data.balanceDue.toLocaleString()}`, 196, y, { align: "right" });
+  } else {
+    doc.text("Invoice Total:", summaryX, y);
+    doc.text(`${curr} ${data.clientAmount.toLocaleString()}`, 196, y, {
+      align: "right",
+    });
+
+    doc.text("Amount Received:", summaryX, y + 6);
+    doc.text(`${curr} ${data.paidAmount.toLocaleString()}`, 196, y + 6, {
+      align: "right",
+    });
+
+    doc.setDrawColor(...accentRgb);
+    doc.setLineWidth(0.5);
+    doc.line(summaryX, y + 9, 196, y + 9);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...TEXT_DARK);
+    doc.text("Balance Due:", summaryX, y + 15);
+    doc.text(`${curr} ${data.balanceDue.toLocaleString()}`, 196, y + 15, {
+      align: "right",
+    });
+  }
 
   // Footer (Agency Branding ONLY — Payment Terms & Conditions completely removed!)
   doc.setDrawColor(...BORDER_LIGHT);

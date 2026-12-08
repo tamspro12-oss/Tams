@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/design-system";
-import { isInvoiceVoidedOrRefunded } from "@/lib/accountingEngine";
+import { computeInvoiceRefundAccounting } from "@/lib/refundUtils";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
 import {
   SendDocumentEmailDialog,
@@ -26,22 +26,28 @@ interface InvoiceQuickViewDialogProps {
   invoice: any | null;
   onClose: () => void;
   fallbackPartyName?: string;
+  linkedRefunds?: any[];
 }
 
 export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
   invoice,
   onClose,
   fallbackPartyName,
+  linkedRefunds,
 }) => {
   const { getBrandingAsync } = useAgencyBranding();
   const [emailPayload, setEmailPayload] = useState<DocumentEmailPayload | null>(null);
-  const total = Number(invoice?.client_amount) || 0;
-  const paid = Number(invoice?.paid_amount) || 0;
-  const remaining = invoice
-    ? isInvoiceVoidedOrRefunded(invoice)
-      ? 0
-      : Math.max(0, total - paid)
-    : 0;
+  const rawInvoice = invoice?._rawInvoice || invoice;
+  const resolvedRefunds = linkedRefunds ?? invoice?._linkedRefunds ?? [];
+  const acct = invoice ? computeInvoiceRefundAccounting(rawInvoice, resolvedRefunds) : null;
+  const total = acct ? acct.adjustedTotal : 0;
+  const originalTotal = acct ? acct.originalTotal : 0;
+  const paid = acct ? acct.netPaid : 0;
+  const remaining = acct ? acct.remaining : 0;
+  const refundedAmount = acct ? acct.refundedAmount : 0;
+  const serviceCharge = acct ? acct.serviceCharge : 0;
+  const refundRefs = acct ? acct.refundRefs : [];
+  const effectiveStatus = acct ? acct.status : invoice?.payment_status || "pending";
   const displayClientName =
     invoice?.party?.name || invoice?.client_name || fallbackPartyName || "Customer";
   const defaultRecipientEmail = invoice?.party?.email || invoice?.email || "";
@@ -58,8 +64,8 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                     {invoice.invoice_no || "Invoice"}
                   </span>
                   <StatusChip
-                    status={invoice.payment_status || "pending"}
-                    label={String(invoice.payment_status || "pending").toUpperCase()}
+                    status={effectiveStatus}
+                    label={String(effectiveStatus).replace(/_/g, " ").toUpperCase()}
                     size="sm"
                   />
                 </DialogTitle>
@@ -94,11 +100,20 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                 </div>
                 <div className="grid grid-cols-1 min-[375px]:grid-cols-3 gap-2 text-center p-3 rounded-lg border bg-card font-mono">
                   <div>
-                    <span className="text-[11px] text-muted-foreground block font-sans">Total</span>
+                    <span className="text-[11px] text-muted-foreground block font-sans">
+                      {refundedAmount > 0 || serviceCharge > 0 ? "Net Total" : "Total"}
+                    </span>
                     <span className="font-bold">PKR {total.toLocaleString()}</span>
+                    {originalTotal > total && (
+                      <span className="text-[10px] text-muted-foreground line-through block">
+                        PKR {originalTotal.toLocaleString()}
+                      </span>
+                    )}
                   </div>
                   <div>
-                    <span className="text-[11px] text-muted-foreground block font-sans">Paid</span>
+                    <span className="text-[11px] text-muted-foreground block font-sans">
+                      {refundedAmount > 0 ? "Net Paid" : "Paid"}
+                    </span>
                     <span className="font-bold text-emerald-600 dark:text-emerald-400">
                       PKR {paid.toLocaleString()}
                     </span>
@@ -112,6 +127,18 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                     </span>
                   </div>
                 </div>
+                {(refundedAmount > 0 || serviceCharge > 0 || refundRefs.length > 0) && (
+                  <div className="p-2.5 rounded-lg border border-purple-200 dark:border-purple-900 bg-purple-50/50 dark:bg-purple-950/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-purple-700 dark:text-purple-300">
+                      Refunded{refundRefs.length > 0 ? ` (${refundRefs.join(", ")})` : ""}: PKR {refundedAmount.toLocaleString()}
+                    </span>
+                    {serviceCharge > 0 && (
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                        Service Charge Retained: PKR {serviceCharge.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
                   <Button
                     type="button"
@@ -232,11 +259,13 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                       const invNo = invoice.invoice_no || "Invoice";
                       const safeSlug = String(invNo).replace(/[^a-zA-Z0-9_-]/g, "_");
                       const invoicePayloadData = {
-                        ...invoice,
+                        ...rawInvoice,
+                        _linkedRefunds: resolvedRefunds,
                         client_name: displayClientName,
                         client_amount: total,
                         paid_amount: paid,
                         remaining_amount: remaining,
+                        payment_status: effectiveStatus,
                         service: invoice.service || "Ticket",
                       };
                       const showBookingPdf = hasBookingPdfForInvoice(invoice);
@@ -278,6 +307,13 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                             agencyName,
                             invoiceNumber: invNo,
                             amount: total,
+                            status: effectiveStatus,
+                            originalAmount: originalTotal,
+                            paidAmount: acct?.paidAmount,
+                            refundedAmount,
+                            serviceCharge,
+                            refundRefs,
+                            balanceDue: remaining,
                           });
                           if (options?.includePrimaryPdf === false) {
                             return { pdfBase64: "", htmlBody };

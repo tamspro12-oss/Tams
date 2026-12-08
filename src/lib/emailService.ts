@@ -498,9 +498,33 @@ export const createInvoiceEmailBody = (data: {
   agencyName: string;
   invoiceNumber?: string;
   amount?: number;
+  status?: string;
+  originalAmount?: number;
+  paidAmount?: number;
+  refundedAmount?: number;
+  serviceCharge?: number;
+  refundRefs?: string[];
+  balanceDue?: number;
 }) => {
   const safeClient = escapeHtml(data.clientName || "Valued Client");
   const safeAgency = escapeHtml(data.agencyName || "Travel Agency");
+  const normStatus = String(data.status || "").trim().toLowerCase();
+  const hasRefund =
+    normStatus === "refunded" ||
+    normStatus === "partially_refunded" ||
+    normStatus === "void" ||
+    (Number(data.refundedAmount) || 0) > 0 ||
+    (Number(data.serviceCharge) || 0) > 0;
+  const statusLabel =
+    normStatus === "refunded"
+      ? "REFUNDED"
+      : normStatus === "partially_refunded"
+        ? "PARTIALLY REFUNDED"
+        : normStatus === "void"
+          ? "VOIDED"
+          : "";
+  const refundRefsStr = (data.refundRefs || []).filter(Boolean).join(", ");
+
   return `
     <!DOCTYPE html>
     <html>
@@ -508,12 +532,25 @@ export const createInvoiceEmailBody = (data: {
       <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
         <div style="background: #0F5E63; color: #ffffff; padding: 24px; text-align: center;">
           <h1 style="margin: 0; font-size: 20px;">Invoice — ${safeAgency}</h1>
+          ${statusLabel ? `<div style="margin-top:8px;display:inline-block;padding:3px 12px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:bold;">${escapeHtml(statusLabel)}</div>` : ""}
         </div>
         <div style="padding: 26px;">
           <p>Dear <strong>${safeClient}</strong>,</p>
           <p>Please find your invoice from <strong>${safeAgency}</strong> attached as a PDF.</p>
           ${data.invoiceNumber ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Invoice Number:</strong> ${escapeHtml(data.invoiceNumber)}</div>` : ""}
-          ${typeof data.amount === "number" ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Total Amount:</strong> PKR ${data.amount.toLocaleString()}</div>` : ""}
+          ${
+            hasRefund
+              ? `
+            ${refundRefsStr ? `<div style="margin:8px 0;padding:10px;background:#f5f3ff;border-radius:6px;color:#6d28d9;"><strong>Refund Reference:</strong> ${escapeHtml(refundRefsStr)}</div>` : ""}
+            ${typeof data.originalAmount === "number" ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Original Amount:</strong> PKR ${data.originalAmount.toLocaleString()}</div>` : ""}
+            ${typeof data.paidAmount === "number" ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Payments Received:</strong> PKR ${data.paidAmount.toLocaleString()}</div>` : ""}
+            ${typeof data.refundedAmount === "number" && data.refundedAmount > 0 ? `<div style="margin:8px 0;padding:10px;background:#fef2f2;border-radius:6px;color:#b91c1c;"><strong>Refunded Amount:</strong> PKR ${data.refundedAmount.toLocaleString()}</div>` : ""}
+            ${typeof data.serviceCharge === "number" && data.serviceCharge > 0 ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Service Charge / Deductions:</strong> PKR ${data.serviceCharge.toLocaleString()}</div>` : ""}
+            ${typeof data.amount === "number" ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Net Invoice Amount:</strong> PKR ${data.amount.toLocaleString()}</div>` : ""}
+            ${typeof data.balanceDue === "number" ? `<div style="margin:8px 0;padding:10px;background:#ecfdf5;border-radius:6px;font-weight:bold;"><strong>Final Balance Due:</strong> PKR ${data.balanceDue.toLocaleString()}</div>` : ""}
+          `
+              : `${typeof data.amount === "number" ? `<div style="margin:8px 0;padding:10px;background:#f8fafc;border-radius:6px;"><strong>Total Amount:</strong> PKR ${data.amount.toLocaleString()}</div>` : ""}`
+          }
           <p style="margin-top: 18px;">If you have any questions regarding this invoice, please reply directly to this email.</p>
           <p style="margin-top: 18px; font-size: 13px; color: #475569;">Warm regards,<br/><strong>${safeAgency}</strong></p>
         </div>

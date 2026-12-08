@@ -21,6 +21,7 @@ import {
   resolveAccountIdForPayment,
   refreshAffectedFinancialQueries,
 } from "@/lib/accountingEngine";
+import { computeInvoiceRefundAccounting } from "@/lib/refundUtils";
 import { LockedDateField, getTodayDateString } from "@/components/ui/LockedDateField";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
 import { UniversalPartySelect } from "@/components/parties/UniversalPartySelect";
@@ -433,16 +434,22 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
       // 1. booking_invoices table
       const { data: bData } = await (supabase as any)
         .from("booking_invoices")
-        .select("id, invoice_no, client_amount, paid_amount, party_id, pnr, party:parties!party_id(name)")
+        .select("id, invoice_no, client_amount, paid_amount, payment_status, is_void, party_id, pnr, party:parties!party_id(name)")
         .eq("agency_id", currentAgencyId)
         .or(`invoice_no.ilike.%${safeQ}%,pnr.ilike.%${safeQ}%,ticket_no.ilike.%${safeQ}%`)
         .limit(1)
         .maybeSingle();
 
       if (bData) {
-        const total = Number(bData.client_amount) || 0;
-        const paid = Number(bData.paid_amount) || 0;
-        const remaining = total - paid > 0 ? total - paid : 0;
+        const { data: invRefunds = [] } = await (supabase as any)
+          .from("refunds")
+          .select("*")
+          .eq("agency_id", currentAgencyId)
+          .eq("booking_id", bData.id);
+        const acct = computeInvoiceRefundAccounting(bData, invRefunds || []);
+        const total = acct.adjustedTotal;
+        const paid = acct.netPaid;
+        const remaining = acct.remaining;
 
         const match: MatchedInvoice = {
           id: bData.id,
@@ -460,10 +467,15 @@ export const PaymentVoucherForm: React.FC<PaymentVoucherFormProps> = ({
         if (bData.party_id) {
           setPartyId(bData.party_id);
         }
-        if (remaining > 0) {
-          setAmount(String(remaining));
+        if (acct.isFullCancellation) {
+          setAmount("0");
+          toast.warning(`Invoice ${match.invoiceNo} is ${acct.status.toUpperCase()} (Balance: PKR 0)`);
+        } else {
+          if (remaining > 0) {
+            setAmount(String(remaining));
+          }
+          toast.success(`Matched Invoice ${match.invoiceNo} (${match.clientName})`);
         }
-        toast.success(`Matched Invoice ${match.invoiceNo} (${match.clientName})`);
         return;
       }
 

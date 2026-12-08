@@ -4,12 +4,15 @@ import { getDateRangeYmd, type DateRangePreset } from "@/lib/dateFilterUtils";
 import { getKarachiTodayNoon, getKarachiYmd } from "@/lib/karachiTime";
 import {
   computeInvoiceRefundAccounting,
+  extractRefundInvoiceRef,
   getRefundClientAmount,
   getRefundServiceCharge,
   getRefundVendorAmount,
+  indexRefundsByInvoice,
   isRefundDeleted,
   isVendorRefundPending,
   isVendorRefundReceived,
+  normalizeInvoiceKey,
 } from "@/lib/refundUtils";
 import { matchesSmartSearch } from "@/lib/searchUtils";
 
@@ -267,8 +270,11 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
   const todayFallback = getKarachiYmd();
 
   const invById = new Map<string, any>();
+  const invByNo = new Map<string, any>();
   for (const inv of bookingInvoices) {
     if (inv?.id) invById.set(inv.id, inv);
+    const key = normalizeInvoiceKey(inv?.invoice_no || inv?.invoice_number);
+    if (key && !invByNo.has(key)) invByNo.set(key, inv);
   }
 
   const voidRecByInvoiceId = new Map<string, any>();
@@ -282,19 +288,11 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
     }
   }
 
+  const refundsByBookingId = indexRefundsByInvoice(bookingInvoices, refunds);
   const refundByBookingId = new Map<string, any>();
-  const refundsByBookingId = new Map<string, any[]>();
-  for (const r of refunds) {
-    if (!r || isRefundDeleted(r)) continue;
-    if (r?.booking_id) {
-      if (!refundByBookingId.has(r.booking_id)) {
-        refundByBookingId.set(r.booking_id, r);
-      }
-      const list = refundsByBookingId.get(r.booking_id) || [];
-      list.push(r);
-      refundsByBookingId.set(r.booking_id, list);
-    }
-  }
+  refundsByBookingId.forEach((list, invId) => {
+    if (list.length > 0) refundByBookingId.set(invId, list[0]);
+  });
 
   // 1. Opening Balance row (oldest base row)
   if (Math.abs(openingBalance) > 0.005) {
@@ -325,6 +323,8 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
     const createdMs = toTimestampMs(invDate, inv.created_at);
     const invRefunds = refundsByBookingId.get(inv.id) || [];
     const invRefundAcct = computeInvoiceRefundAccounting(inv, invRefunds);
+    const enrichedInvForDialog =
+      invRefunds.length > 0 ? { ...inv, _linkedRefunds: invRefunds } : inv;
     const isVoided = isInvoiceVoidedOrRefunded(inv) || invRefundAcct.isFullCancellation;
     const linkedVoidRec = voidRecByInvoiceId.get(inv.id);
     const linkedRefund = refundByBookingId.get(inv.id);
@@ -349,7 +349,7 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
         isOpening: false,
         isVoided,
         sourceKind: "invoice",
-        sourceRecord: inv,
+        sourceRecord: enrichedInvForDialog,
         createdAtMs: createdMs,
         typeSortRank: 1,
       });
@@ -487,7 +487,10 @@ export function buildPartyLedger(input: BuildPartyLedgerInput): PartyLedgerResul
   // 4. Refunds (cash refunds back to client, retained service charges, & vendor refunds)
   for (const r of refunds) {
     if (!r || isRefundDeleted(r)) continue;
-    const linkedInv = r.booking_id ? invById.get(r.booking_id) : null;
+    const refInvNo = normalizeInvoiceKey(extractRefundInvoiceRef(r));
+    const linkedInv =
+      (r.booking_id ? invById.get(r.booking_id) : null) ||
+      (refInvNo ? invByNo.get(refInvNo) : null);
     const linkedVoidRec =
       (r.booking_id && voidRecByInvoiceId.get(r.booking_id)) ||
       (r.refund_no && voidRecByNo.get(r.refund_no)) ||

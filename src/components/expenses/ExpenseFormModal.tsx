@@ -38,13 +38,22 @@ import {
   Repeat,
   CalendarDays,
   Plus,
+  Lock,
+  AlertTriangle,
 } from "lucide-react";
+import {
+  buildEditedExpenseNotes,
+  evaluateExpenseEdit,
+  hydrateExpenseForEdit,
+  type ExpenseEditSnapshot,
+} from "@/lib/documentEditHelpers";
 import { cn } from "@/lib/utils";
 
 interface ExpenseFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
+  editingExpense?: any | null;
 }
 
 const DEFAULT_CATEGORIES = [
@@ -63,6 +72,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   open,
   onOpenChange,
   onSuccess,
+  editingExpense,
 }) => {
   const queryClient = useQueryClient();
   const { data: currentAgencyId } = useCurrentAgencyId();
@@ -71,6 +81,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
   const formRef = useRef<HTMLFormElement>(null);
   const catFormRef = useRef<HTMLDivElement>(null);
+  const isEditMode = Boolean(editingExpense?.id);
 
   // Top toggle: Normal vs Recurring
   const [expenseMode, setExpenseMode] = useState<"normal" | "recurring">("normal");
@@ -86,6 +97,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [selectedBank, setSelectedBank] = useState<string>("");
   const [referenceNo, setReferenceNo] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
+  const [editReason, setEditReason] = useState<string>("");
+  const [initialEditSnapshot, setInitialEditSnapshot] = useState<ExpenseEditSnapshot | null>(null);
 
   // Recurring-specific fields
   const [frequency, setFrequency] = useState<"Daily" | "Weekly" | "Monthly" | "Yearly">("Monthly");
@@ -118,14 +131,57 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   };
 
   useEffect(() => {
-    if (open) {
-      requestIdRef.current = createRequestId();
-      setExpenseDate(getTodayDateString());
+    if (!open) {
+      setEditReason("");
+      setInitialEditSnapshot(null);
+      return;
+    }
+
+    requestIdRef.current = createRequestId();
+
+    if (editingExpense?.id) {
+      const hydrated = hydrateExpenseForEdit(editingExpense, accounts);
+      setExpenseDate(hydrated.expenseDate);
+      if (
+        hydrated.category &&
+        !DEFAULT_CATEGORIES.includes(hydrated.category)
+      ) {
+        setCustomCategories((prev) =>
+          prev.includes(hydrated.category) ? prev : [...prev, hydrated.category]
+        );
+      }
+      setCategory(hydrated.category);
+      setAmount(hydrated.amount);
+      setPaymentMode(hydrated.paymentMode);
+      setSelectedBank(hydrated.selectedBank);
+      setReferenceNo(hydrated.billRef);
+      setNotes(hydrated.notes);
+      setExpenseMode(hydrated.expenseMode);
+      setFrequency(hydrated.frequency);
+      setStartDate(hydrated.expenseDate);
+      setInitialEditSnapshot(hydrated.initialSnapshot);
+      setEditReason("");
       setIsManualExpenseNo(false);
       setManualExpenseNo("");
-      fetchNextExpenseNumber();
+      return;
     }
-  }, [open]);
+
+    setExpenseDate(getTodayDateString());
+    setExpenseMode("normal");
+    setCategory("Rent");
+    setAmount("");
+    setPaymentMode("cash");
+    setSelectedBank("");
+    setReferenceNo("");
+    setNotes("");
+    setFrequency("Monthly");
+    setStartDate(getTodayDateString());
+    setInitialEditSnapshot(null);
+    setEditReason("");
+    setIsManualExpenseNo(false);
+    setManualExpenseNo("");
+    fetchNextExpenseNumber();
+  }, [open, editingExpense, accounts]);
 
   const allCategories = useMemo(() => {
     return Array.from(new Set([...DEFAULT_CATEGORIES, ...customCategories]));
@@ -155,12 +211,171 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     toast.success(`Category "${trimmed}" added`);
   };
 
+  const numericAmount = Number.isFinite(Number.parseFloat(amount))
+    ? Number.parseFloat(amount)
+    : 0;
+
+  const expenseLedgerChanged = Boolean(
+    isEditMode &&
+      initialEditSnapshot &&
+      (numericAmount !== initialEditSnapshot.amount ||
+        paymentMode !== initialEditSnapshot.paymentMode ||
+        (paymentMode === "bank" &&
+          selectedBank.trim() !== initialEditSnapshot.selectedBank) ||
+        expenseDate !== initialEditSnapshot.expenseDate)
+  );
+
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isSubmittingRef.current || isSubmitting) return;
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       toast.error("Network connection issue. You are offline, not saved.");
+      return;
+    }
+
+    if (isEditMode && editingExpense && initialEditSnapshot) {
+      const isRecurring = expenseMode === "recurring";
+      const evaluation = evaluateExpenseEdit(
+        initialEditSnapshot,
+        {
+          expenseDate,
+          category,
+          amount: numericAmount,
+          paymentMode,
+          selectedBank,
+          billRef: referenceNo,
+          notes,
+          isRecurring,
+          frequency,
+        },
+        editReason
+      );
+
+      if (evaluation.noChanges) {
+        toast.info("No changes were made.");
+        onOpenChange(false);
+        return;
+      }
+
+      if (!evaluation.ok) {
+        toast.error(evaluation.error || "Please review your changes.");
+        return;
+      }
+
+      const changed = new Set(evaluation.changedFields);
+      const resolvedAccountId = resolveAccountIdForPayment(
+        accounts,
+        paymentMode,
+        selectedBank
+      );
+      const rebuiltNotes = buildEditedExpenseNotes({
+        isRecurring,
+        frequency,
+        paymentMode,
+        selectedBank,
+        billRef: referenceNo,
+        notes,
+      });
+
+      await runUiAtomicSave({
+        requestIdRef,
+        isLockedRef: isSubmittingRef,
+        setIsSubmitting,
+        contextLabel: "ExpenseFormModal.handleEditSave",
+        fallbackErrorMessage: "Failed to update expense. Please try again.",
+        execute: async (requestId) => {
+          const { data: rpcData, error: rpcErr } = await (supabase as any).rpc(
+            "edit_expense_atomic",
+            {
+              p_expense_id: editingExpense.id,
+              p_reason: editReason.trim(),
+              p_expense_date: changed.has("expense_date") ? expenseDate : null,
+              p_category: changed.has("expense_type") ? category.trim() : null,
+              p_amount: changed.has("amount") ? numericAmount : null,
+              p_payment_mode: changed.has("payment_mode") ? paymentMode : null,
+              p_account_id:
+                changed.has("payment_mode") || changed.has("bank_name")
+                  ? resolvedAccountId
+                  : null,
+              p_bank_name:
+                changed.has("bank_name") || changed.has("payment_mode")
+                  ? paymentMode === "cash"
+                    ? ""
+                    : selectedBank.trim()
+                  : null,
+              p_notes:
+                changed.has("notes") ||
+                changed.has("is_recurring") ||
+                changed.has("recurring_frequency") ||
+                changed.has("bank_name") ||
+                changed.has("payment_mode")
+                  ? rebuiltNotes || ""
+                  : null,
+              p_is_recurring: changed.has("is_recurring") ? isRecurring : null,
+              p_recurring_frequency:
+                changed.has("is_recurring") || changed.has("recurring_frequency")
+                  ? isRecurring
+                    ? frequency.toLowerCase()
+                    : null
+                  : null,
+              p_request_id: requestId,
+            }
+          );
+
+          if (rpcErr) {
+            const msg = String(rpcErr.message || "");
+            const code = String((rpcErr as any).code || "");
+            const isMissingRpc =
+              code === "42883" ||
+              code === "PGRST202" ||
+              msg.toLowerCase().includes("edit_expense_atomic");
+            if (isMissingRpc) {
+              if (evaluation.affectsLedger) {
+                throw new Error(
+                  "Editing expense amount, date, or payment account requires applying the pending edit_expense_atomic database migration first."
+                );
+              }
+              const { error: updErr } = await supabase
+                .from("expenses")
+                .update({
+                  expense_type: category.trim(),
+                  notes: rebuiltNotes,
+                  is_recurring: isRecurring,
+                  recurring_frequency: isRecurring ? frequency.toLowerCase() : null,
+                })
+                .eq("id", editingExpense.id)
+                .eq("agency_id", currentAgencyId!);
+              if (updErr) throw updErr;
+              return { success: true, affected_ledger: false };
+            }
+            throw rpcErr;
+          }
+
+          if (rpcData && rpcData.success === false) {
+            throw new Error(rpcData.error || "Failed to update expense");
+          }
+          return rpcData;
+        },
+        onSuccess: (rpcData) => {
+          const displayNo =
+            rpcData?.reference_no ||
+            editingExpense.reference_number ||
+            editingExpense.reference_no ||
+            `EXP-${String(editingExpense.id).slice(0, 6).toUpperCase()}`;
+          onOpenChange(false);
+          toast.success(
+            rpcData?.affected_ledger
+              ? `Expense ${displayNo} updated & ledger corrected`
+              : `Expense ${displayNo} updated`
+          );
+
+          runBackgroundTask("expense-post-edit", () => {
+            refreshAffectedFinancialQueries(queryClient, "expense", currentAgencyId);
+            if (onSuccess) onSuccess();
+          });
+        },
+      });
       return;
     }
 
@@ -287,12 +502,44 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   };
 
   const isDirty = useMemo(() => {
+    if (isEditMode && initialEditSnapshot) {
+      const ev = evaluateExpenseEdit(
+        initialEditSnapshot,
+        {
+          expenseDate,
+          category,
+          amount: numericAmount,
+          paymentMode,
+          selectedBank,
+          billRef: referenceNo,
+          notes,
+          isRecurring: expenseMode === "recurring",
+          frequency,
+        },
+        editReason
+      );
+      return Boolean(editReason.trim() || !ev.noChanges);
+    }
     return Boolean(
       (parseFloat(amount) || 0) > 0 ||
       referenceNo.trim() ||
       notes.trim()
     );
-  }, [amount, referenceNo, notes]);
+  }, [
+    isEditMode,
+    initialEditSnapshot,
+    expenseDate,
+    category,
+    numericAmount,
+    paymentMode,
+    selectedBank,
+    referenceNo,
+    notes,
+    expenseMode,
+    frequency,
+    editReason,
+    amount,
+  ]);
 
   useFormKeyboardNav({
     containerRef: formRef,
@@ -319,7 +566,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
           <div className="flex items-center gap-2">
             <Receipt className="w-4 h-4 text-amber-600 shrink-0" />
             <DialogTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Record Daily Operating Expense
+              {isEditMode ? "Edit Operating Expense" : "Record Daily Operating Expense"}
             </DialogTitle>
           </div>
 
@@ -353,17 +600,29 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
             </button>
           </div>
 
-          {/* Right: auto-generated / optional manual Expense No badge */}
-          <DocumentNumberControl
-            label="Expense #:"
-            docType="expense"
-            previewNumber={autoExpenseNo}
-            isManual={isManualExpenseNo}
-            manualValue={manualExpenseNo}
-            onManualModeChange={setIsManualExpenseNo}
-            onManualValueChange={setManualExpenseNo}
-            accentClassName="text-amber-600 dark:text-amber-400"
-          />
+          {/* Right: auto-generated / optional manual Expense No badge (or locked in edit mode) */}
+          {isEditMode && editingExpense ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+              <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+              <span>
+                Expense #:{" "}
+                {editingExpense.reference_number ||
+                  editingExpense.reference_no ||
+                  `EXP-${String(editingExpense.id).slice(0, 6).toUpperCase()}`}
+              </span>
+            </div>
+          ) : (
+            <DocumentNumberControl
+              label="Expense #:"
+              docType="expense"
+              previewNumber={autoExpenseNo}
+              isManual={isManualExpenseNo}
+              manualValue={manualExpenseNo}
+              onManualModeChange={setIsManualExpenseNo}
+              onManualValueChange={setManualExpenseNo}
+              accentClassName="text-amber-600 dark:text-amber-400"
+            />
+          )}
         </div>
 
         {/* ONE COMPACT FORM: Scroll-safe on smaller viewports */}
@@ -515,6 +774,33 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                 className="w-full min-h-[32px] h-8 max-h-[80px] text-xs resize-y py-1.5 leading-snug"
               />
             </div>
+
+            {isEditMode && (
+              <div className="space-y-2 pt-2 border-t">
+                {expenseLedgerChanged && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>
+                      Changing amount, payment account, or date will post a forward-only reversal and corrected entry in the Cash/Bank ledger.
+                    </span>
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <Label htmlFor="expense-edit-reason" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Edit Reason <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="expense-edit-reason"
+                    name="editReason"
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    placeholder="Why is this expense being edited? (Required for audit trail)"
+                    className="h-8 text-xs"
+                    required
+                  />
+                </div>
+              </div>
+            )}
 
             {/* COMPACT SHEET BELOW FORM: Recent Recorded Expenses (5 records, read-only) */}
             <div className="pt-2 border-t space-y-1.5">
@@ -688,7 +974,11 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
               disabled={isSubmitting}
               className="h-8 text-xs bg-[#0B192C] hover:bg-[#1E3E62] text-white cursor-pointer w-full sm:w-auto min-w-[110px]"
             >
-              {isSubmitting ? "Saving..." : "Save Expense"}
+              {isSubmitting
+                ? "Saving..."
+                : isEditMode
+                  ? "Save Changes"
+                  : "Save Expense"}
             </Button>
           </div>
         </form>
