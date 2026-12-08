@@ -12,7 +12,7 @@ export type WhatsAppDocumentType =
   | "report"
   | "umrah_quote";
 
-export type WhatsAppShareMethod = "web_share" | "wa_me_fallback";
+export type WhatsAppShareMethod = "mobile-share" | "desktop-download";
 
 export interface PhoneNormalizationResult {
   valid: boolean;
@@ -197,6 +197,71 @@ export function buildWaMeUrl(normalizedPhone: string, message: string): string {
     : `https://wa.me/?text=${encodedText}`;
 }
 
+export function buildWhatsAppWebUrl(normalizedPhone: string, message: string): string {
+  const cleanPhone = normalizedPhone.replace(/[^0-9]/g, "");
+  const encodedText = encodeURIComponent(message);
+  return cleanPhone
+    ? `https://web.whatsapp.com/send?phone=${cleanPhone}&text=${encodedText}`
+    : `https://web.whatsapp.com/send?text=${encodedText}`;
+}
+
+/**
+ * Detects real mobile/tablet devices (Android, iPhone, iPad, iPod) using BOTH
+ * user agent and touch support (including iPadOS reporting as Macintosh).
+ * Desktop Mac/Windows/Linux browsers always return false so they never invoke navigator.share.
+ */
+export function isMobileWhatsAppShareDevice(
+  nav: { userAgent?: string; maxTouchPoints?: number; userAgentData?: { mobile?: boolean } } | undefined =
+    typeof navigator !== "undefined" ? (navigator as any) : undefined,
+  win: Record<string, any> | undefined = typeof window !== "undefined" ? window : undefined
+): boolean {
+  if (!nav) return false;
+  const ua = typeof nav.userAgent === "string" ? nav.userAgent : "";
+  const maxTouchPoints = typeof nav.maxTouchPoints === "number" ? nav.maxTouchPoints : 0;
+  const hasTouch =
+    maxTouchPoints > 0 || Boolean(win && "ontouchstart" in win);
+
+  if (nav.userAgentData?.mobile === true) {
+    return true;
+  }
+
+  // iPadOS Safari/Chrome often reports "Macintosh" in UA while having multi-touch (> 1)
+  if (/Macintosh/i.test(ua) && maxTouchPoints > 1) {
+    return true;
+  }
+
+  // Android / iPhone / iPad / iPod require both mobile UA and touch support
+  if (/Android|iPhone|iPad|iPod/i.test(ua) && hasTouch) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Opens a blank tab synchronously on user click before async PDF work
+ * so desktop browsers' popup blockers allow navigating it once PDFs are ready.
+ */
+export function openBlankWhatsAppTab(
+  win: Pick<Window, "open"> | undefined = typeof window !== "undefined" ? window : undefined
+): Window | null {
+  if (!win?.open) return null;
+  try {
+    const tab = win.open("about:blank", "_blank");
+    if (tab) {
+      try {
+        tab.opener = null;
+      } catch {
+        // Ignore cross-origin/readonly opener assignment errors
+      }
+      return tab;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function canUseWebShareFiles(
   files: File[],
   nav: Pick<Navigator, "share" | "canShare"> | undefined = typeof navigator !== "undefined"
@@ -218,7 +283,8 @@ export function triggerBrowserFileDownloads(
   files: File[],
   doc: Pick<Document, "createElement" | "body"> | undefined = typeof document !== "undefined"
     ? document
-    : undefined
+    : undefined,
+  staggerMs = 400
 ): void {
   if (!doc || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
     return;
@@ -242,7 +308,7 @@ export function triggerBrowserFileDownloads(
     if (index === 0) {
       runDownload();
     } else {
-      setTimeout(runDownload, index * 250);
+      setTimeout(runDownload, index * staggerMs);
     }
   });
 }
@@ -252,63 +318,102 @@ export interface ExecuteFreeWhatsAppShareInput {
   normalizedPhone: string;
   message: string;
   title?: string;
-  nav?: Pick<Navigator, "share" | "canShare">;
-  win?: Pick<Window, "open">;
+  isMobile?: boolean;
+  preOpenedTab?: Window | null;
+  nav?: Pick<Navigator, "share" | "canShare"> & {
+    userAgent?: string;
+    maxTouchPoints?: number;
+    userAgentData?: { mobile?: boolean };
+  };
+  win?: Pick<Window, "open"> & Record<string, any>;
   doc?: Pick<Document, "createElement" | "body">;
 }
 
 export type ExecuteFreeWhatsAppShareResult =
-  | { status: "shared"; method: "web_share" }
-  | { status: "cancelled"; method: "web_share" }
+  | { status: "shared"; method: "mobile-share" }
+  | { status: "cancelled"; method: "mobile-share" }
   | {
       status: "desktop_fallback";
-      method: "wa_me_fallback";
+      method: "desktop-download";
       popupBlocked: boolean;
       waUrl: string;
+      fallbackUrl: string;
       fileNames: string[];
     };
 
 /**
  * Shares the actual PDF File(s) using ONLY free browser-native methods:
- * A) Web Share API with files (navigator.canShare({ files }) + navigator.share({ files, text }))
- * B) Desktop / unsupported fallback: auto-download PDF(s) + open https://wa.me/<number>?text=<message> in a new tab.
+ * - Mobile (Android, iPhone, iPad): navigator.canShare({ files }) + navigator.share({ files, text })
+ * - Desktop (Mac, Windows, Linux): NEVER calls navigator.share. Auto-downloads PDF(s) with 400ms
+ *   stagger and points the pre-opened blank tab to WhatsApp Web (with wa.me fallback).
  */
 export async function executeFreeWhatsAppShare({
   files,
   normalizedPhone,
   message,
   title,
-  nav = typeof navigator !== "undefined" ? navigator : undefined,
-  win = typeof window !== "undefined" ? window : undefined,
+  isMobile,
+  preOpenedTab,
+  nav = typeof navigator !== "undefined" ? (navigator as any) : undefined,
+  win = typeof window !== "undefined" ? (window as any) : undefined,
   doc = typeof document !== "undefined" ? document : undefined,
 }: ExecuteFreeWhatsAppShareInput): Promise<ExecuteFreeWhatsAppShareResult> {
-  if (canUseWebShareFiles(files, nav) && nav?.share) {
+  const resolvedIsMobile =
+    typeof isMobile === "boolean"
+      ? isMobile
+      : isMobileWhatsAppShareDevice(nav, win);
+
+  if (resolvedIsMobile && canUseWebShareFiles(files, nav) && nav?.share) {
     try {
       await nav.share({
         files,
         title: title || files[0]?.name || "Document",
         text: message,
       });
-      return { status: "shared", method: "web_share" };
+      return { status: "shared", method: "mobile-share" };
     } catch (err: any) {
       if (err?.name === "AbortError") {
-        return { status: "cancelled", method: "web_share" };
+        return { status: "cancelled", method: "mobile-share" };
       }
-      // Fall through cleanly to desktop wa.me + download fallback
+      // Mobile share failed -> fall back to download + wa.me
     }
   }
 
-  triggerBrowserFileDownloads(files, doc);
-  const waUrl = buildWaMeUrl(normalizedPhone, message);
-  const opened = win?.open
-    ? win.open(waUrl, "_blank", "noopener,noreferrer")
-    : null;
+  triggerBrowserFileDownloads(files, doc, 400);
+
+  const waMeUrl = buildWaMeUrl(normalizedPhone, message);
+  const whatsappWebUrl = buildWhatsAppWebUrl(normalizedPhone, message);
+  const targetUrl = resolvedIsMobile ? waMeUrl : whatsappWebUrl;
+
+  let finalUrl = targetUrl;
+  let popupBlocked = false;
+
+  if (preOpenedTab && !preOpenedTab.closed) {
+    try {
+      preOpenedTab.location.href = targetUrl;
+    } catch {
+      try {
+        preOpenedTab.location.href = waMeUrl;
+        finalUrl = waMeUrl;
+      } catch {
+        popupBlocked = true;
+      }
+    }
+  } else {
+    const opened = win?.open
+      ? win.open(targetUrl, "_blank", "noopener,noreferrer")
+      : null;
+    if (!opened) {
+      popupBlocked = true;
+    }
+  }
 
   return {
     status: "desktop_fallback",
-    method: "wa_me_fallback",
-    popupBlocked: !opened,
-    waUrl,
+    method: "desktop-download",
+    popupBlocked,
+    waUrl: finalUrl,
+    fallbackUrl: waMeUrl,
     fileNames: files.map((f) => f.name),
   };
 }

@@ -11,6 +11,9 @@ const {
   buildCleanDocumentFilename,
   buildWhatsAppDocumentMessage,
   buildWaMeUrl,
+  buildWhatsAppWebUrl,
+  isMobileWhatsAppShareDevice,
+  openBlankWhatsAppTab,
   canUseWebShareFiles,
   executeFreeWhatsAppShare,
   logWhatsAppShareAudit,
@@ -138,7 +141,52 @@ test("3. Real AES-256 PDF encryption protects generated Invoice PDF in browser m
   );
 });
 
-test("4. Web Share API path shares real File objects when canShare({ files }) is supported", async () => {
+test("4. Device detection routes Mac/Windows/Linux desktop to desktop flow (never navigator.share) and mobile/iPad to Web Share", async () => {
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0", maxTouchPoints: 0 },
+      {}
+    ),
+    false
+  );
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0.0.0", maxTouchPoints: 0 },
+      {}
+    ),
+    false
+  );
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0", maxTouchPoints: 0 },
+      {}
+    ),
+    false
+  );
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36", maxTouchPoints: 5 },
+      { ontouchstart: null }
+    ),
+    true
+  );
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 },
+      { ontouchstart: null }
+    ),
+    true
+  );
+  // iPadOS reporting as Macintosh with multi-touch > 1
+  assert.equal(
+    isMobileWhatsAppShareDevice(
+      { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15", maxTouchPoints: 5 },
+      { ontouchstart: null }
+    ),
+    true
+  );
+
+  // Mobile Web Share API path
   const file1 = new File([new Uint8Array([37, 80, 68, 70])], "Invoice-INV-A00001-00000008.pdf", {
     type: "application/pdf",
   });
@@ -147,71 +195,112 @@ test("4. Web Share API path shares real File objects when canShare({ files }) is
   });
 
   let sharedPayload = null;
-  const mockNav = {
+  const mockMobileNav = {
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+    maxTouchPoints: 5,
     canShare: ({ files }) => Array.isArray(files) && files.length > 0,
     share: async (data) => {
       sharedPayload = data;
     },
   };
 
-  assert.equal(canUseWebShareFiles([file1, file2], mockNav), true);
+  assert.equal(canUseWebShareFiles([file1, file2], mockMobileNav), true);
 
   const res = await executeFreeWhatsAppShare({
     files: [file1, file2],
     normalizedPhone: "923001234567",
     message: "Please find attached Invoice and Booking PDFs.",
     title: "Invoice INV-A00001-00000008",
-    nav: mockNav,
+    nav: mockMobileNav,
+    win: { ontouchstart: null },
   });
 
   assert.equal(res.status, "shared");
-  assert.equal(res.method, "web_share");
+  assert.equal(res.method, "mobile-share");
   assert.equal(sharedPayload.files.length, 2);
-  assert.equal(sharedPayload.files[0].name, "Invoice-INV-A00001-00000008.pdf");
-  assert.equal(sharedPayload.files[1].name, "Booking-INV-A00001-00000008.pdf");
+
+  // Cancelled mobile share (AbortError) returns cancelled cleanly without throwing
+  const cancelRes = await executeFreeWhatsAppShare({
+    files: [file1],
+    normalizedPhone: "923001234567",
+    message: "Invoice",
+    isMobile: true,
+    nav: {
+      canShare: () => true,
+      share: async () => {
+        const err = new Error("User cancelled");
+        err.name = "AbortError";
+        throw err;
+      },
+    },
+  });
+  assert.equal(cancelRes.status, "cancelled");
+  assert.equal(cancelRes.method, "mobile-share");
 });
 
-test("5. Desktop fallback downloads PDFs, opens wa.me in a new tab with noopener,noreferrer, and detects popup blocker", async () => {
+test("5. Desktop Chrome with navigator.canShare present NEVER calls navigator.share, points pre-opened tab to web.whatsapp.com (digits only), and handles popup blocker", async () => {
   const file = new File([new Uint8Array([37, 80, 68, 70])], "Voucher-CRV-00000008.pdf", {
     type: "application/pdf",
   });
-  const openedCalls = [];
+  let shareCalled = false;
 
-  const mockWin = {
-    open: (url, target, features) => {
-      openedCalls.push({ url, target, features });
-      return {};
+  const mockDesktopNav = {
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0",
+    maxTouchPoints: 0,
+    canShare: () => true,
+    share: async () => {
+      shareCalled = true;
     },
   };
+
+  const preOpenedTab = {
+    closed: false,
+    opener: "parent",
+    location: { href: "about:blank" },
+  };
+  const openedBlank = openBlankWhatsAppTab({
+    open: (url, target) => {
+      assert.equal(url, "about:blank");
+      assert.equal(target, "_blank");
+      return preOpenedTab;
+    },
+  });
+  assert.equal(openedBlank, preOpenedTab);
+  assert.equal(preOpenedTab.opener, null);
 
   const res = await executeFreeWhatsAppShare({
     files: [file],
     normalizedPhone: "923001234567",
     message: "Your voucher is ready.",
-    nav: {},
-    win: mockWin,
+    nav: mockDesktopNav,
+    win: { open: () => ({}) },
     doc: undefined,
+    preOpenedTab,
   });
 
+  assert.equal(shareCalled, false, "Desktop MUST NEVER call navigator.share");
   assert.equal(res.status, "desktop_fallback");
-  assert.equal(res.method, "wa_me_fallback");
+  assert.equal(res.method, "desktop-download");
   assert.equal(res.popupBlocked, false);
-  assert.equal(openedCalls.length, 1);
-  assert.equal(openedCalls[0].target, "_blank");
-  assert.equal(openedCalls[0].features, "noopener,noreferrer");
   assert.equal(
-    openedCalls[0].url,
+    preOpenedTab.location.href,
+    buildWhatsAppWebUrl("923001234567", "Your voucher is ready.")
+  );
+  assert.match(preOpenedTab.location.href, /^https:\/\/web\.whatsapp\.com\/send\?phone=923001234567&text=/);
+  assert.equal(
+    res.fallbackUrl,
     buildWaMeUrl("923001234567", "Your voucher is ready.")
   );
 
-  // Popup blocker case: window.open returns null
+  // Popup blocker case: preOpenedTab is null and fallback window.open returns null
   const blockedRes = await executeFreeWhatsAppShare({
     files: [file],
     normalizedPhone: "923001234567",
     message: "Your voucher is ready.",
-    nav: {},
+    nav: mockDesktopNav,
     win: { open: () => null },
     doc: undefined,
+    preOpenedTab: null,
   });
   assert.equal(blockedRes.status, "desktop_fallback");
   assert.equal(blockedRes.popupBlocked, true);
@@ -236,7 +325,7 @@ test("6. Audit log records metadata only and never transmits passwords or PDF by
     recipientPhone: "+923001234567",
     attachmentNames: ["Invoice-INV-A00001-00000008.pdf"],
     passwordProtected: true,
-    shareMethod: "web_share",
+    shareMethod: "mobile-share",
   });
 
   assert.equal(ok, true);
@@ -245,7 +334,7 @@ test("6. Audit log records metadata only and never transmits passwords or PDF by
   assert.equal("password" in insertedRows[0].row, false);
   assert.equal("pdf" in insertedRows[0].row, false);
   assert.equal(insertedRows[0].row.password_protected, true);
-  assert.equal(insertedRows[0].row.share_method, "web_share");
+  assert.equal(insertedRows[0].row.share_method, "mobile-share");
 });
 
 test("7. Security & free-only guardrails: zero paid WhatsApp APIs, storage uploads, or signed links", () => {
@@ -278,7 +367,20 @@ test("8. Additive SQL migration enforces agency RLS and stores metadata only", (
   assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.whatsapp_share_logs/);
   assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
   assert.match(sql, /current_user_agency_id\(\)/);
+  assert.match(sql, /'mobile-share',\s*'desktop-download'/);
   assert.match(sql, /NOTIFY pgrst,\s*'reload schema'/);
+
+  const dialogSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "src/components/ShareWhatsAppDialog.tsx"),
+    "utf8"
+  );
+  assert.match(dialogSrc, /openBlankWhatsAppTab\(window\)/);
+  assert.match(dialogSrc, /preOpenedTab\.close\(\)/);
+  assert.match(dialogSrc, /finally\s*\{\s*setSending\(false\)/);
+  assert.match(dialogSrc, /PDF downloaded\. In WhatsApp Web, drag the file into the chat or click the attach \(paperclip\) button, then press Send\./);
+  assert.match(dialogSrc, /Download again/);
+  assert.match(dialogSrc, /Open WhatsApp again/);
+  assert.match(dialogSrc, /PDF downloaded, WhatsApp opened/);
 });
 
 test("9. WhatsApp share is wired across SalesExpensesHub, QuickView dialogs, Quotations, Reports, Statements, Ledgers, and Umrah Calculator", () => {

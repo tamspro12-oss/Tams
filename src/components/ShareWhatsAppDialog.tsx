@@ -38,8 +38,10 @@ import { protectPdfBytesWithPassword } from "@/lib/pdfPasswordProtect";
 import {
   buildWhatsAppDocumentMessage,
   executeFreeWhatsAppShare,
+  isMobileWhatsAppShareDevice,
   logWhatsAppShareAudit,
   normalizeWhatsAppPhone,
+  openBlankWhatsAppTab,
   triggerBrowserFileDownloads,
   type WhatsAppDocumentType,
 } from "@/lib/whatsappDocumentShare";
@@ -191,6 +193,10 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
       return;
     }
 
+    const mobileDevice = isMobileWhatsAppShareDevice();
+    // On desktop, open a blank tab synchronously on click so popup blockers allow it
+    const preOpenedTab = !mobileDevice ? openBlankWhatsAppTab(window) : null;
+
     setSending(true);
     try {
       // Ensure latest branding is cached before PDF generation
@@ -220,10 +226,11 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
         normalizedPhone: normalizedPhoneResult.normalized,
         message: cleanMessage,
         title: payload.documentLabel,
+        isMobile: mobileDevice,
+        preOpenedTab,
       });
 
       if (shareResult.status === "cancelled") {
-        setSending(false);
         return;
       }
 
@@ -252,7 +259,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
         return;
       }
 
-      // Desktop fallback: PDFs downloaded & wa.me opened in a new tab
+      // Desktop fallback: PDFs downloaded & WhatsApp Web opened in a new tab
       setDesktopResult({
         waUrl: shareResult.waUrl,
         popupBlocked: shareResult.popupBlocked,
@@ -265,9 +272,16 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
       if (shareResult.popupBlocked) {
         toast.warning("PDF downloaded. Click 'Open WhatsApp' to open the chat.");
       } else {
-        toast.success("WhatsApp opened");
+        toast.success("PDF downloaded, WhatsApp opened");
       }
     } catch (err) {
+      if (preOpenedTab && !preOpenedTab.closed) {
+        try {
+          preOpenedTab.close();
+        } catch {
+          // ignore close errors
+        }
+      }
       const friendly = toFriendlyMessage(
         err,
         "Could not prepare the PDF for WhatsApp. Please try again."
@@ -315,7 +329,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                     <span>PDF downloaded</span>
                   </p>
                   <p className="text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed font-medium">
-                    PDF downloaded. In WhatsApp, drag the file into the chat or tap the attach (paperclip) button, then press Send.
+                    PDF downloaded. In WhatsApp Web, drag the file into the chat or click the attach (paperclip) button, then press Send.
                   </p>
                   <div className="pt-1 space-y-1">
                     {desktopResult.fileNames.map((fname) => (
@@ -344,11 +358,11 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => triggerBrowserFileDownloads(desktopResult.files)}
+                    onClick={() => triggerBrowserFileDownloads(desktopResult.files, document, 400)}
                     className="gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Re-download PDF</span>
+                    <span>Download again</span>
                   </Button>
 
                   <Button
@@ -364,7 +378,7 @@ export const ShareWhatsAppDialog: React.FC<ShareWhatsAppDialogProps> = ({
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>
-                        {desktopResult.popupBlocked ? "Open WhatsApp" : "Reopen WhatsApp"}
+                        {desktopResult.popupBlocked ? "Open WhatsApp" : "Open WhatsApp again"}
                       </span>
                     </a>
                   </Button>

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_share_logs (
   recipient_phone TEXT,
   attachment_names TEXT[] NOT NULL DEFAULT '{}'::text[],
   password_protected BOOLEAN NOT NULL DEFAULT false,
-  share_method TEXT NOT NULL CHECK (share_method IN ('web_share', 'wa_me_fallback')),
+  share_method TEXT NOT NULL CHECK (share_method IN ('mobile-share', 'desktop-download')),
   shared_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
