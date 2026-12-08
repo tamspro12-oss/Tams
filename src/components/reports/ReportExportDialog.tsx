@@ -35,6 +35,11 @@ import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
 import { brandingToReportAgencyInfo } from "@/lib/pdf/agencyBranding";
 import { openPdfInNewTab } from "@/lib/pdf/openPdfInNewTab";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   format,
   parseISO,
@@ -242,6 +247,7 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
 
   // Financial Reports options
   const [selectedFinSubReport, setSelectedFinSubReport] = useState<string>(financialSubReport);
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   // UI state
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -481,9 +487,378 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
     return "Report";
   }, [reportTab, selectedFinSubReport]);
 
-  // --------------------------------------------------------------------------
-  // 4. PDF EXPORT HANDLER
-  // --------------------------------------------------------------------------
+  // ----------------------------------------------------------------------
+  // 4. SHARED REPORT PDF BUILDER + EXPORT & WHATSAPP HANDLERS
+  // ----------------------------------------------------------------------
+  const buildSelectedReportPdf = async () => {
+    const resolvedBranding = await getBrandingAsync();
+    const reportAgency: AgencyInfo = brandingToReportAgencyInfo(resolvedBranding);
+    const agencyName = resolvedBranding.agencyName || "Agency";
+    const periodText =
+      datePreset === "all"
+        ? "All Time"
+        : fromDate && toDate
+        ? `${format(parseISO(fromDate), "dd MMM yyyy")} to ${format(parseISO(toDate), "dd MMM yyyy")}`
+        : "Period";
+
+    const fromSlug = datePreset === "all" ? "All" : fromDate || "All";
+    const toSlug = datePreset === "all" ? "Time" : toDate || "Time";
+
+    if (reportTab === "account-statement") {
+      const filtered = filteredAccountStatementRows;
+
+      const selectedPartyObjs =
+        selectedPartyIds.length > 0
+          ? dialogParties
+              .filter((p) => selectedPartyIds.includes(p.id))
+              .map((p) => ({
+                id: p.id,
+                name: p.name,
+                phone: p.phone,
+                type: p.type,
+                opening_balance: Number(p.opening_balance) || 0,
+              }))
+          : [{ id: "all", name: "All Parties", phone: undefined, type: undefined, opening_balance: 0 }];
+
+      const partySlug =
+        selectedPartyObjs.length === 1 ? sanitizeFilename(selectedPartyObjs[0].name) : "All_Parties";
+
+      const doc = generateAccountStatementPdf({
+        agency: reportAgency,
+        periodText,
+        fromIso: fromDate,
+        toIso: toDate,
+        rows: filtered,
+        selectedParties: selectedPartyObjs,
+        separateParties: separateParties && selectedPartyObjs.length > 1,
+        detailedJournalLines: detailedView,
+        onlyUnpaid,
+      });
+
+      const filename = `${sanitizeFilename(agencyName)}_AccountStatement_${partySlug}_${fromSlug}_to_${toSlug}.pdf`;
+      const singleParty =
+        selectedPartyObjs.length === 1 && selectedPartyObjs[0].id !== "all"
+          ? { name: selectedPartyObjs[0].name, phone: selectedPartyObjs[0].phone }
+          : null;
+
+      return {
+        doc,
+        filename,
+        cleanFileName: buildCleanDocumentFilename("Statement", `${partySlug}-${fromSlug}-${toSlug}`),
+        successToast: "Account statement exported successfully",
+        singleParty,
+        periodText,
+      };
+    }
+
+    if (reportTab === "booking-report") {
+      let filtered = rawInvoices.filter((inv) => isDateInRange(inv.invoice_date || inv.created_at));
+      if (selectedPartyIds.length > 0) {
+        filtered = filtered.filter((inv) => inv.party_id && selectedPartyIds.includes(inv.party_id));
+      }
+      if (selectedServices.length > 0) {
+        filtered = filtered.filter((inv) => selectedServices.includes(inv.service || "Ticket"));
+      }
+      if (selectedStatuses.length > 0) {
+        filtered = filtered.filter((inv) => selectedStatuses.includes(inv.payment_status || "Pending"));
+      }
+
+      const bookingRows: BookingRow[] = filtered.map((inv) => {
+        const selling = Number(inv.client_amount) || Number(inv.amount) || 0;
+        const cost = Number(inv.vendor_payable) || Number(inv.purchasing_price) || 0;
+        return {
+          invoice_no: inv.invoice_no || inv.invoice_number || "INV",
+          invoice_date: inv.invoice_date || inv.created_at?.slice(0, 10) || "—",
+          client_name: inv.party?.name || inv.client_name || inv.client?.name || "Client",
+          vendor_name: inv.vendor?.name,
+          service: inv.service || inv.travel_type || "Booking",
+          sector_or_pnr: inv.pnr || inv.sector || inv.item_description || "—",
+          client_amount: selling,
+          vendor_payable: cost,
+          profit: selling - cost,
+          status: inv.payment_status || "Active",
+        };
+      });
+
+      const singlePartyObj =
+        selectedPartyIds.length === 1
+          ? parties.find((p) => p.id === selectedPartyIds[0]) || null
+          : null;
+      const partySlug = singlePartyObj ? sanitizeFilename(singlePartyObj.name || "Party") : "All";
+
+      const doc = generateBookingReportPdf({
+        agency: reportAgency,
+        periodText,
+        rows: bookingRows,
+        includeProfit: includeProfitColumns,
+        includeQuotationConversion: includeQuoteSummary,
+        quotationSummary,
+      });
+
+      const filename = `${sanitizeFilename(agencyName)}_BookingReport_${partySlug}_${fromSlug}_to_${toSlug}.pdf`;
+      return {
+        doc,
+        filename,
+        cleanFileName: buildCleanDocumentFilename("Booking-Report", `${partySlug}-${fromSlug}-${toSlug}`),
+        successToast: "Booking report exported successfully",
+        singleParty: singlePartyObj
+          ? { name: singlePartyObj.name, phone: singlePartyObj.whatsapp || singlePartyObj.phone }
+          : null,
+        periodText,
+      };
+    }
+
+    if (reportTab === "daily-report") {
+      let receipts: DailyReportRow[] = rawTransactions
+        .filter((t) => (t.type === "payment_in" || t.direction === "received") && isDateInRange(t.date))
+        .map((t) => ({
+          id: t.id,
+          date: t.date || "—",
+          reference_no: t.reference_no || "REC",
+          type: "inflow",
+          party_name: t.party_name || t.notes || "Receipt",
+          method: t.method || "Cash",
+          amount: Number(t.debit || t.amount || 0),
+        }));
+
+      let payments: DailyReportRow[] = rawTransactions
+        .filter((t) => (t.type === "payment_out" || t.direction === "paid") && isDateInRange(t.date))
+        .map((t) => ({
+          id: t.id,
+          date: t.date || "—",
+          reference_no: t.reference_no || "PMT",
+          type: "outflow",
+          party_name: t.party_name || t.category || t.notes || "Disbursement",
+          method: t.method || "Cash",
+          amount: Number(t.credit || t.amount || 0),
+        }));
+
+      if (dailyAccountFilter === "cash") {
+        receipts = receipts.filter((r) => r.method?.toLowerCase() === "cash");
+        payments = payments.filter((p) => p.method?.toLowerCase() === "cash");
+      } else if (dailyAccountFilter === "bank") {
+        receipts = receipts.filter((r) => r.method?.toLowerCase() !== "cash");
+        payments = payments.filter((p) => p.method?.toLowerCase() !== "cash");
+      }
+
+      if (dailyEntryType === "receipts") payments = [];
+      if (dailyEntryType === "payments") receipts = [];
+
+      const doc = generateDailyReportPdf({
+        agency: reportAgency,
+        periodText,
+        receipts,
+        payments,
+        openingBalance: 0,
+        accountType: dailyAccountFilter === "all" ? "Cash & Bank" : dailyAccountFilter.toUpperCase(),
+      });
+
+      const filename = `${sanitizeFilename(agencyName)}_DailyReport_${fromSlug}_to_${toSlug}.pdf`;
+      return {
+        doc,
+        filename,
+        cleanFileName: buildCleanDocumentFilename("Daily-Report", `${fromSlug}-${toSlug}`),
+        successToast: "Daily report exported successfully",
+        singleParty: null,
+        periodText,
+      };
+    }
+
+    // EXPORT 4: FINANCIAL REPORTS
+    const isActiveInvoice = (i: any) =>
+      !i.is_void &&
+      !["void", "refunded", "cancelled"].includes(String(i.payment_status || "").toLowerCase());
+    const voidedInvoiceIds = new Set(
+      rawInvoices.filter((i) => !isActiveInvoice(i)).map((i) => i.id)
+    );
+    const filteredInvoices = rawInvoices.filter(
+      (i) => isDateInRange(i.invoice_date || i.created_at) && isActiveInvoice(i)
+    );
+    const filteredExpenses = rawExpenses.filter((e) => isDateInRange(e.expense_date || e.created_at));
+
+    const rev = filteredInvoices.reduce((s, i) => s + (Number(i.client_amount) || Number(i.amount) || 0), 0);
+    const cost = filteredInvoices.reduce((s, i) => s + (Number(i.vendor_payable) || Number(i.purchasing_price) || 0), 0);
+    const gp = rev - cost;
+    const exp = filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const ref = rawRefunds
+      .filter(
+        (r) =>
+          isDateInRange(r.refund_date || r.created_at) &&
+          (!r.invoice_id || !voidedInvoiceIds.has(r.invoice_id))
+      )
+      .reduce(
+        (s, r) => s + (Number(r.client_refund_amount ?? r.refund_amount ?? r.amount) || 0),
+        0
+      );
+    const net = gp - exp - ref;
+
+    const expMap: Record<string, number> = {};
+    filteredExpenses.forEach((e) => {
+      const cat = e.expense_type || "General";
+      expMap[cat] = (expMap[cat] || 0) + (Number(e.amount) || 0);
+    });
+    const expenseBreakdown = Object.entries(expMap).map(([category, amount]) => ({ category, amount }));
+
+    const pnlData: FinancialPnlData = {
+      grossRevenue: rev,
+      costOfSales: cost,
+      grossProfit: gp,
+      operatingExpenses: exp,
+      refunds: ref,
+      netCleanProfit: net,
+      expenseBreakdown,
+    };
+
+    const accountsData: AccountSummaryRow[] = accounts.map((acc) => {
+      const accTx = rawTransactions.filter(
+        (t: any) =>
+          t.account_id === acc.id &&
+          !t.is_void &&
+          !t.is_reversed &&
+          !t.reversed_of &&
+          isDateInRange(t.date || t.created_at)
+      );
+      const debitIn = accTx.reduce(
+        (s: number, t: any) =>
+          s + (Number(t.debit) || (t.type === "payment_in" ? Number(t.amount) : 0)),
+        0
+      );
+      const creditOut = accTx.reduce(
+        (s: number, t: any) =>
+          s +
+          (Number(t.credit) ||
+            (t.type === "payment_out" || t.type === "expense" ? Number(t.amount) : 0)),
+        0
+      );
+      return {
+        account_name: acc.account_name || acc.name,
+        account_type: acc.account_type || acc.type || "Bank",
+        opening_balance: Number(acc.opening_balance) || 0,
+        total_debit: debitIn,
+        total_credit: creditOut,
+        closing_balance: Number(acc.current_balance) || 0,
+      };
+    });
+
+    const incomeMonthMap = new Map<
+      string,
+      { monthKey: string; month: string; revenue: number; cost: number; profit: number; count: number }
+    >();
+    filteredInvoices.forEach((inv: any) => {
+      const d = inv.invoice_date || inv.created_at || "";
+      if (!d) return;
+      const mKey = String(d).slice(0, 7);
+      let label = mKey;
+      if (/^\d{4}-\d{2}$/.test(mKey)) {
+        const [y, m] = mKey.split("-").map(Number);
+        const dt = new Date(y, m - 1, 1);
+        if (!Number.isNaN(dt.getTime())) {
+          label = format(dt, "MMM yyyy");
+        }
+      }
+      const curr = incomeMonthMap.get(mKey) || {
+        monthKey: mKey,
+        month: label,
+        revenue: 0,
+        cost: 0,
+        profit: 0,
+        count: 0,
+      };
+      const invRev = Number(inv.client_amount) || Number(inv.amount) || 0;
+      const invCost = Number(inv.vendor_payable) || Number(inv.purchasing_price) || 0;
+      curr.count += 1;
+      curr.revenue += invRev;
+      curr.cost += invCost;
+      curr.profit += Number(inv.profit) || invRev - invCost;
+      incomeMonthMap.set(mKey, curr);
+    });
+    const monthlyIncomeData: MonthlyFigureRow[] = Array.from(incomeMonthMap.values())
+      .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+      .map((m) => ({
+        month: m.month,
+        amount: m.revenue,
+        details: `${m.count} bookings | Cost: PKR ${m.cost.toLocaleString()} | Profit: PKR ${m.profit.toLocaleString()}`,
+      }));
+
+    const expenseMonthMap = new Map<
+      string,
+      { monthKey: string; month: string; amount: number; count: number }
+    >();
+    filteredExpenses.forEach((e: any) => {
+      const d = e.expense_date || e.created_at || "";
+      if (!d) return;
+      const mKey = String(d).slice(0, 7);
+      let label = mKey;
+      if (/^\d{4}-\d{2}$/.test(mKey)) {
+        const [y, m] = mKey.split("-").map(Number);
+        const dt = new Date(y, m - 1, 1);
+        if (!Number.isNaN(dt.getTime())) {
+          label = format(dt, "MMM yyyy");
+        }
+      }
+      const curr = expenseMonthMap.get(mKey) || {
+        monthKey: mKey,
+        month: label,
+        amount: 0,
+        count: 0,
+      };
+      curr.count += 1;
+      curr.amount += Number(e.amount) || 0;
+      expenseMonthMap.set(mKey, curr);
+    });
+    const monthlyExpensesData: MonthlyFigureRow[] = Array.from(expenseMonthMap.values())
+      .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+      .map((m) => ({
+        month: m.month,
+        amount: m.amount,
+        details: `${m.count} expense voucher${m.count === 1 ? "" : "s"}`,
+      }));
+
+    const assetsDuesData: AssetDueRow[] = [
+      ...accounts.map((acc) => ({
+        category: "Cash & Bank" as const,
+        name: acc.account_name || acc.name,
+        amount: Number(acc.current_balance) || 0,
+      })),
+      ...parties
+        .filter((p) => (Number(p.current_balance) || 0) > 0)
+        .map((p) => ({
+          category: "Client Receivable" as const,
+          name: p.name,
+          amount: Number(p.current_balance) || 0,
+        })),
+      ...parties
+        .filter((p) => (Number(p.current_balance) || 0) < 0)
+        .map((p) => ({
+          category: "Vendor Payable" as const,
+          name: p.name,
+          amount: Math.abs(Number(p.current_balance) || 0),
+        })),
+    ];
+
+    const doc = generateFinancialReportsPdf({
+      agency: reportAgency,
+      periodText,
+      subReport: selectedFinSubReport as any,
+      asOfDateText: toDate ? `As of ${format(parseISO(toDate), "dd MMM yyyy")}` : "As of Today",
+      pnlData,
+      accountsData,
+      assetsDuesData,
+      monthlyIncomeData,
+      monthlyExpensesData,
+    });
+
+    const filename = `${sanitizeFilename(agencyName)}_Financial_${selectedFinSubReport}_${fromSlug}_to_${toSlug}.pdf`;
+    return {
+      doc,
+      filename,
+      cleanFileName: buildCleanDocumentFilename(`Financial-${selectedFinSubReport}`, `${fromSlug}-${toSlug}`),
+      successToast: "Financial report exported successfully",
+      singleParty: null,
+      periodText,
+    };
+  };
+
   const handleExport = async () => {
     if (!preview.isValid || preview.count === 0) {
       toast.error("No records found for the selected filters");
@@ -494,367 +869,78 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
     setLastExportedParty(null);
 
     try {
-      const resolvedBranding = await getBrandingAsync();
-      const reportAgency: AgencyInfo = brandingToReportAgencyInfo(resolvedBranding);
-      const agencyName = resolvedBranding.agencyName || "Agency";
-      const periodText =
-        datePreset === "all"
-          ? "All Time"
-          : fromDate && toDate
-          ? `${format(parseISO(fromDate), "dd MMM yyyy")} to ${format(parseISO(toDate), "dd MMM yyyy")}`
-          : "Period";
-
-      const fromSlug = datePreset === "all" ? "All" : fromDate || "All";
-      const toSlug = datePreset === "all" ? "Time" : toDate || "Time";
-
-      // ----------------------------------------------------------------------
-      // EXPORT 1: ACCOUNT STATEMENT
-      // ----------------------------------------------------------------------
-      if (reportTab === "account-statement") {
-        const filtered = filteredAccountStatementRows;
-
-        const selectedPartyObjs =
-          selectedPartyIds.length > 0
-            ? dialogParties
-                .filter((p) => selectedPartyIds.includes(p.id))
-                .map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  phone: p.phone,
-                  type: p.type,
-                  opening_balance: Number(p.opening_balance) || 0,
-                }))
-            : [{ id: "all", name: "All Parties", phone: undefined, type: undefined, opening_balance: 0 }];
-
-        const partySlug =
-          selectedPartyObjs.length === 1 ? sanitizeFilename(selectedPartyObjs[0].name) : "All_Parties";
-
-        const doc = generateAccountStatementPdf({
-          agency: reportAgency,
-          periodText,
-          fromIso: fromDate,
-          toIso: toDate,
-          rows: filtered,
-          selectedParties: selectedPartyObjs,
-          separateParties: separateParties && selectedPartyObjs.length > 1,
-          detailedJournalLines: detailedView,
-          onlyUnpaid,
-        });
-
-        const filename = `${sanitizeFilename(agencyName)}_AccountStatement_${partySlug}_${fromSlug}_to_${toSlug}.pdf`;
-        openPdfInNewTab(doc, filename);
-
-        if (selectedPartyObjs.length === 1 && selectedPartyObjs[0].id !== "all") {
-          setLastExportedParty({
-            name: selectedPartyObjs[0].name,
-            phone: selectedPartyObjs[0].phone,
-          });
-        }
-
-        toast.success("Account statement exported successfully");
+      const built = await buildSelectedReportPdf();
+      openPdfInNewTab(built.doc, built.filename);
+      if (built.singleParty) {
+        setLastExportedParty(built.singleParty);
       }
-
-      // ----------------------------------------------------------------------
-      // EXPORT 2: BOOKING REPORT
-      // ----------------------------------------------------------------------
-      else if (reportTab === "booking-report") {
-        let filtered = rawInvoices.filter((inv) => isDateInRange(inv.invoice_date || inv.created_at));
-        if (selectedPartyIds.length > 0) {
-          filtered = filtered.filter((inv) => inv.party_id && selectedPartyIds.includes(inv.party_id));
-        }
-        if (selectedServices.length > 0) {
-          filtered = filtered.filter((inv) => selectedServices.includes(inv.service || "Ticket"));
-        }
-        if (selectedStatuses.length > 0) {
-          filtered = filtered.filter((inv) => selectedStatuses.includes(inv.payment_status || "Pending"));
-        }
-
-        const bookingRows: BookingRow[] = filtered.map((inv) => {
-          const selling = Number(inv.client_amount) || Number(inv.amount) || 0;
-          const cost = Number(inv.vendor_payable) || Number(inv.purchasing_price) || 0;
-          return {
-            invoice_no: inv.invoice_no || inv.invoice_number || `INV-${inv.id?.slice(0, 4)}`,
-            invoice_date: inv.invoice_date || inv.created_at?.slice(0, 10) || "—",
-            client_name: inv.party?.name || inv.client_name || inv.client?.name || "Client",
-            vendor_name: inv.vendor?.name,
-            service: inv.service || inv.travel_type || "Booking",
-            sector_or_pnr: inv.pnr || inv.sector || inv.item_description || "—",
-            client_amount: selling,
-            vendor_payable: cost,
-            profit: selling - cost,
-            status: inv.payment_status || "Active",
-          };
-        });
-
-        const partySlug =
-          selectedPartyIds.length === 1
-            ? sanitizeFilename(parties.find((p) => p.id === selectedPartyIds[0])?.name || "Party")
-            : "All";
-
-        const doc = generateBookingReportPdf({
-          agency: reportAgency,
-          periodText,
-          rows: bookingRows,
-          includeProfit: includeProfitColumns,
-          includeQuotationConversion: includeQuoteSummary,
-          quotationSummary,
-        });
-
-        const filename = `${sanitizeFilename(agencyName)}_BookingReport_${partySlug}_${fromSlug}_to_${toSlug}.pdf`;
-        openPdfInNewTab(doc, filename);
-        toast.success("Booking report exported successfully");
-      }
-
-      // ----------------------------------------------------------------------
-      // EXPORT 3: DAILY REPORT (DAY BOOK)
-      // ----------------------------------------------------------------------
-      else if (reportTab === "daily-report") {
-        let receipts: DailyReportRow[] = rawTransactions
-          .filter((t) => (t.type === "payment_in" || t.direction === "received") && isDateInRange(t.date))
-          .map((t) => ({
-            id: t.id,
-            date: t.date || "—",
-            reference_no: t.reference_no || `REC-${t.id?.slice(0, 4)}`,
-            type: "inflow",
-            party_name: t.party_name || t.notes || "Receipt",
-            method: t.method || "Cash",
-            amount: Number(t.debit || t.amount || 0),
-          }));
-
-        let payments: DailyReportRow[] = rawTransactions
-          .filter((t) => (t.type === "payment_out" || t.direction === "paid") && isDateInRange(t.date))
-          .map((t) => ({
-            id: t.id,
-            date: t.date || "—",
-            reference_no: t.reference_no || `PMT-${t.id?.slice(0, 4)}`,
-            type: "outflow",
-            party_name: t.party_name || t.category || t.notes || "Disbursement",
-            method: t.method || "Cash",
-            amount: Number(t.credit || t.amount || 0),
-          }));
-
-        if (dailyAccountFilter === "cash") {
-          receipts = receipts.filter((r) => r.method?.toLowerCase() === "cash");
-          payments = payments.filter((p) => p.method?.toLowerCase() === "cash");
-        } else if (dailyAccountFilter === "bank") {
-          receipts = receipts.filter((r) => r.method?.toLowerCase() !== "cash");
-          payments = payments.filter((p) => p.method?.toLowerCase() !== "cash");
-        }
-
-        if (dailyEntryType === "receipts") payments = [];
-        if (dailyEntryType === "payments") receipts = [];
-
-        const doc = generateDailyReportPdf({
-          agency: reportAgency,
-          periodText,
-          receipts,
-          payments,
-          openingBalance: 0,
-          accountType: dailyAccountFilter === "all" ? "Cash & Bank" : dailyAccountFilter.toUpperCase(),
-        });
-
-        const filename = `${sanitizeFilename(agencyName)}_DailyReport_${fromSlug}_to_${toSlug}.pdf`;
-        openPdfInNewTab(doc, filename);
-        toast.success("Daily report exported successfully");
-      }
-
-      // ----------------------------------------------------------------------
-      // EXPORT 4: FINANCIAL REPORTS
-      // ----------------------------------------------------------------------
-      else if (reportTab === "financial-reports") {
-        const isActiveInvoice = (i: any) =>
-          !i.is_void &&
-          !["void", "refunded", "cancelled"].includes(String(i.payment_status || "").toLowerCase());
-        const voidedInvoiceIds = new Set(
-          rawInvoices.filter((i) => !isActiveInvoice(i)).map((i) => i.id)
-        );
-        const filteredInvoices = rawInvoices.filter(
-          (i) => isDateInRange(i.invoice_date || i.created_at) && isActiveInvoice(i)
-        );
-        const filteredExpenses = rawExpenses.filter((e) => isDateInRange(e.expense_date || e.created_at));
-
-        const rev = filteredInvoices.reduce((s, i) => s + (Number(i.client_amount) || Number(i.amount) || 0), 0);
-        const cost = filteredInvoices.reduce((s, i) => s + (Number(i.vendor_payable) || Number(i.purchasing_price) || 0), 0);
-        const gp = rev - cost;
-        const exp = filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-        const ref = rawRefunds
-          .filter(
-            (r) =>
-              isDateInRange(r.refund_date || r.created_at) &&
-              (!r.invoice_id || !voidedInvoiceIds.has(r.invoice_id))
-          )
-          .reduce(
-            (s, r) => s + (Number(r.client_refund_amount ?? r.refund_amount ?? r.amount) || 0),
-            0
-          );
-        const net = gp - exp - ref;
-
-        // Categorize expenses
-        const expMap: Record<string, number> = {};
-        filteredExpenses.forEach((e) => {
-          const cat = e.expense_type || "General";
-          expMap[cat] = (expMap[cat] || 0) + (Number(e.amount) || 0);
-        });
-        const expenseBreakdown = Object.entries(expMap).map(([category, amount]) => ({ category, amount }));
-
-        const pnlData: FinancialPnlData = {
-          grossRevenue: rev,
-          costOfSales: cost,
-          grossProfit: gp,
-          operatingExpenses: exp,
-          refunds: ref,
-          netCleanProfit: net,
-          expenseBreakdown,
-        };
-
-        const accountsData: AccountSummaryRow[] = accounts.map((acc) => {
-          const accTx = rawTransactions.filter(
-            (t: any) =>
-              t.account_id === acc.id &&
-              !t.is_void &&
-              !t.is_reversed &&
-              !t.reversed_of &&
-              isDateInRange(t.date || t.created_at)
-          );
-          const debitIn = accTx.reduce(
-            (s: number, t: any) =>
-              s + (Number(t.debit) || (t.type === "payment_in" ? Number(t.amount) : 0)),
-            0
-          );
-          const creditOut = accTx.reduce(
-            (s: number, t: any) =>
-              s +
-              (Number(t.credit) ||
-                (t.type === "payment_out" || t.type === "expense" ? Number(t.amount) : 0)),
-            0
-          );
-          return {
-            account_name: acc.account_name || acc.name,
-            account_type: acc.account_type || acc.type || "Bank",
-            opening_balance: Number(acc.opening_balance) || 0,
-            total_debit: debitIn,
-            total_credit: creditOut,
-            closing_balance: Number(acc.current_balance) || 0,
-          };
-        });
-
-        const incomeMonthMap = new Map<
-          string,
-          { monthKey: string; month: string; revenue: number; cost: number; profit: number; count: number }
-        >();
-        filteredInvoices.forEach((inv: any) => {
-          const d = inv.invoice_date || inv.created_at || "";
-          if (!d) return;
-          const mKey = String(d).slice(0, 7);
-          let label = mKey;
-          if (/^\d{4}-\d{2}$/.test(mKey)) {
-            const [y, m] = mKey.split("-").map(Number);
-            const dt = new Date(y, m - 1, 1);
-            if (!Number.isNaN(dt.getTime())) {
-              label = format(dt, "MMM yyyy");
-            }
-          }
-          const curr = incomeMonthMap.get(mKey) || {
-            monthKey: mKey,
-            month: label,
-            revenue: 0,
-            cost: 0,
-            profit: 0,
-            count: 0,
-          };
-          const invRev = Number(inv.client_amount) || Number(inv.amount) || 0;
-          const invCost = Number(inv.vendor_payable) || Number(inv.purchasing_price) || 0;
-          curr.count += 1;
-          curr.revenue += invRev;
-          curr.cost += invCost;
-          curr.profit += Number(inv.profit) || invRev - invCost;
-          incomeMonthMap.set(mKey, curr);
-        });
-        const monthlyIncomeData: MonthlyFigureRow[] = Array.from(incomeMonthMap.values())
-          .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-          .map((m) => ({
-            month: m.month,
-            amount: m.revenue,
-            details: `${m.count} bookings | Cost: PKR ${m.cost.toLocaleString()} | Profit: PKR ${m.profit.toLocaleString()}`,
-          }));
-
-        const expenseMonthMap = new Map<
-          string,
-          { monthKey: string; month: string; amount: number; count: number }
-        >();
-        filteredExpenses.forEach((e: any) => {
-          const d = e.expense_date || e.created_at || "";
-          if (!d) return;
-          const mKey = String(d).slice(0, 7);
-          let label = mKey;
-          if (/^\d{4}-\d{2}$/.test(mKey)) {
-            const [y, m] = mKey.split("-").map(Number);
-            const dt = new Date(y, m - 1, 1);
-            if (!Number.isNaN(dt.getTime())) {
-              label = format(dt, "MMM yyyy");
-            }
-          }
-          const curr = expenseMonthMap.get(mKey) || {
-            monthKey: mKey,
-            month: label,
-            amount: 0,
-            count: 0,
-          };
-          curr.count += 1;
-          curr.amount += Number(e.amount) || 0;
-          expenseMonthMap.set(mKey, curr);
-        });
-        const monthlyExpensesData: MonthlyFigureRow[] = Array.from(expenseMonthMap.values())
-          .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-          .map((m) => ({
-            month: m.month,
-            amount: m.amount,
-            details: `${m.count} expense voucher${m.count === 1 ? "" : "s"}`,
-          }));
-
-        const assetsDuesData: AssetDueRow[] = [
-          ...accounts.map((acc) => ({
-            category: "Cash & Bank" as const,
-            name: acc.account_name || acc.name,
-            amount: Number(acc.current_balance) || 0,
-          })),
-          ...parties
-            .filter((p) => (Number(p.current_balance) || 0) > 0)
-            .map((p) => ({
-              category: "Client Receivable" as const,
-              name: p.name,
-              amount: Number(p.current_balance) || 0,
-            })),
-          ...parties
-            .filter((p) => (Number(p.current_balance) || 0) < 0)
-            .map((p) => ({
-              category: "Vendor Payable" as const,
-              name: p.name,
-              amount: Math.abs(Number(p.current_balance) || 0),
-            })),
-        ];
-
-        const doc = generateFinancialReportsPdf({
-          agency: reportAgency,
-          periodText,
-          subReport: selectedFinSubReport as any,
-          asOfDateText: toDate ? `As of ${format(parseISO(toDate), "dd MMM yyyy")}` : "As of Today",
-          pnlData,
-          accountsData,
-          assetsDuesData,
-          monthlyIncomeData,
-          monthlyExpensesData,
-        });
-
-        const filename = `${sanitizeFilename(agencyName)}_Financial_${selectedFinSubReport}_${fromSlug}_to_${toSlug}.pdf`;
-        openPdfInNewTab(doc, filename);
-        toast.success("Financial report exported successfully");
-      }
+      toast.success(built.successToast);
     } catch (err: unknown) {
       handleSupabaseError(err, "Could not export PDF. Please try again.", "ReportExportDialog.handleExportPDF");
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const handleOpenWhatsAppShare = () => {
+    if (!preview.isValid || preview.count === 0) {
+      toast.error("No records found for the selected filters");
+      return;
+    }
+    const singlePartyObj =
+      (reportTab === "account-statement" || reportTab === "booking-report") &&
+      selectedPartyIds.length === 1
+        ? (reportTab === "account-statement" ? dialogParties : parties).find(
+            (p) => p.id === selectedPartyIds[0]
+          ) || null
+        : null;
+    const fromSlug = datePreset === "all" ? "All" : fromDate || "All";
+    const toSlug = datePreset === "all" ? "Time" : toDate || "Time";
+    const periodText =
+      datePreset === "all"
+        ? "All Time"
+        : fromDate && toDate
+        ? `${fromDate} to ${toDate}`
+        : "Selected Period";
+
+    const cleanFileName =
+      reportTab === "account-statement"
+        ? buildCleanDocumentFilename(
+            "Statement",
+            `${singlePartyObj?.name || "All-Parties"}-${fromSlug}-${toSlug}`
+          )
+        : reportTab === "booking-report"
+          ? buildCleanDocumentFilename(
+              "Booking-Report",
+              `${singlePartyObj?.name || "All"}-${fromSlug}-${toSlug}`
+            )
+          : reportTab === "daily-report"
+            ? buildCleanDocumentFilename("Daily-Report", `${fromSlug}-${toSlug}`)
+            : buildCleanDocumentFilename(
+                `Financial-${selectedFinSubReport}`,
+                `${fromSlug}-${toSlug}`
+              );
+
+    openWhatsAppShare({
+      documentLabel: reportTitleName,
+      documentType: reportTab === "account-statement" ? "statement" : "report",
+      documentNumber: `${reportTitleName} (${periodText})`,
+      defaultPhone: singlePartyObj?.whatsapp || singlePartyObj?.phone || "",
+      recipientName: singlePartyObj?.name || undefined,
+      extraMessageLine: `Period: ${periodText}`,
+      attachments: [
+        {
+          key: "report_pdf",
+          label: `${reportTitleName} PDF`,
+          fileName: cleanFileName,
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const built = await buildSelectedReportPdf();
+            return jsPdfDocToUint8Array(built.doc);
+          },
+        },
+      ],
+    });
   };
 
   // WhatsApp share link
@@ -1304,6 +1390,13 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
             Cancel
           </Button>
 
+          <ShareWhatsAppButton
+            mode="button"
+            label="Send via WhatsApp"
+            disabled={!preview.isValid || preview.count === 0 || isExporting}
+            onClick={handleOpenWhatsAppShare}
+          />
+
           <Button
             type="button"
             size="sm"
@@ -1326,6 +1419,11 @@ export const ReportExportDialog: React.FC<ReportExportDialogProps> = ({
           </Button>
         </DialogFooter>
       </DialogContent>
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </Dialog>
   );
 };

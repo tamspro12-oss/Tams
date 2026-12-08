@@ -14,6 +14,11 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import { hasBookingPdfForInvoice } from "@/lib/invoiceEmailAttachments";
 import {
   createBookingEmailBody,
@@ -37,6 +42,7 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
 }) => {
   const { getBrandingAsync } = useAgencyBranding();
   const [emailPayload, setEmailPayload] = useState<DocumentEmailPayload | null>(null);
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
   const rawInvoice = invoice?._rawInvoice || invoice;
   const resolvedRefunds = linkedRefunds ?? invoice?._linkedRefunds ?? [];
   const acct = invoice ? computeInvoiceRefundAccounting(rawInvoice, resolvedRefunds) : null;
@@ -337,6 +343,73 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
                     <Mail className="w-3.5 h-3.5" />
                     Send by email
                   </Button>
+                  <ShareWhatsAppButton
+                    mode="button"
+                    label="Send via WhatsApp"
+                    onClick={() => {
+                      const invNo = invoice.invoice_no || "Invoice";
+                      const invoicePayloadData = {
+                        ...invoice,
+                        client_name: displayClientName,
+                        client_amount: total,
+                        paid_amount: paid,
+                        remaining_amount: remaining,
+                        service: invoice.service || "Ticket",
+                      };
+                      const showBookingPdf = hasBookingPdfForInvoice(invoicePayloadData);
+                      const attachments = [
+                        {
+                          key: "invoice_pdf",
+                          label: "Invoice PDF",
+                          fileName: buildCleanDocumentFilename("Invoice", invNo),
+                          defaultChecked: true,
+                          buildPdfBytes: async () => {
+                            const [{ buildBookingPdfDataFromInvoice, buildBookingInvoicePdfDoc }, branding] =
+                              await Promise.all([
+                                import("@/lib/pdf/bookingInvoicePdf"),
+                                getBrandingAsync(),
+                              ]);
+                            const doc = buildBookingInvoicePdfDoc(
+                              buildBookingPdfDataFromInvoice(invoicePayloadData, branding)
+                            );
+                            return jsPdfDocToUint8Array(doc);
+                          },
+                        },
+                        ...(showBookingPdf
+                          ? [
+                              {
+                                key: "booking_pdf",
+                                label: "Booking PDF",
+                                fileName: buildCleanDocumentFilename("Booking", invNo),
+                                defaultChecked: true,
+                                buildPdfBytes: async () => {
+                                  const [{ buildBookingPdfDataFromInvoice, buildBookingConfirmationPdfDoc }, branding] =
+                                    await Promise.all([
+                                      import("@/lib/pdf/bookingInvoicePdf"),
+                                      getBrandingAsync(),
+                                    ]);
+                                  const doc = buildBookingConfirmationPdfDoc(
+                                    buildBookingPdfDataFromInvoice(invoicePayloadData, branding)
+                                  );
+                                  return jsPdfDocToUint8Array(doc);
+                                },
+                              },
+                            ]
+                          : []),
+                      ];
+
+                      openWhatsAppShare({
+                        documentLabel: `Invoice ${invNo}`,
+                        documentType: "invoice",
+                        documentNumber: invNo,
+                        defaultPhone: invoice?.party?.whatsapp || invoice?.party?.phone || invoice?.phone || "",
+                        recipientName: displayClientName,
+                        amount: total,
+                        extraMessageLine: invoice.pnr ? `PNR: ${invoice.pnr}` : undefined,
+                        attachments,
+                      });
+                    }}
+                  />
                   <Button type="button" size="sm" className="h-8 text-xs" onClick={onClose}>
                     Close
                   </Button>
@@ -350,6 +423,11 @@ export const InvoiceQuickViewDialog: React.FC<InvoiceQuickViewDialogProps> = ({
       <SendDocumentEmailDialog
         payload={emailPayload}
         onClose={() => setEmailPayload(null)}
+      />
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
       />
     </>
   );

@@ -38,6 +38,11 @@ import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { cn } from "@/lib/utils";
 import { LockedDateField, getTodayDateString } from "@/components/ui/LockedDateField";
 import { useFormKeyboardNav } from "@/hooks/useFormKeyboardNav";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -88,6 +93,7 @@ export function PartyLedgerAndStatement({
 
   const { accounts, cashAccount } = useAccounts();
   const { getBrandingAsync } = useAgencyBranding();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
   const { recordPayment, reverseTransaction } = useTransactionMutations();
 
   // Initialize account
@@ -205,90 +211,116 @@ export function PartyLedgerAndStatement({
     }
   };
 
+  const buildStatementPdfDoc = async () => {
+    const branding = await getBrandingAsync();
+    const primaryRgb = hexToRgb(branding.brandColor);
+    const contrastRgb = getContrastTextRgb(primaryRgb);
+    const doc = new jsPDF("portrait", "mm", "a4");
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    doc.setFillColor(...primaryRgb);
+    doc.rect(0, 0, pageWidth, 4, "F");
+
+    let leftX = 14;
+    if (branding.logo) {
+      const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
+      if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(15);
+    doc.setTextColor(15, 23, 42);
+    doc.text(branding.agencyName, leftX, 14);
+
+    const contactParts = formatBrandingContactParts(branding);
+    let nextY = 20;
+    if (contactParts.length > 0) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(doc.splitTextToSize(contactParts.join("  |  "), 170).slice(0, 1), leftX, nextY);
+      nextY += 5;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Party Statement: ${partyName} (${partyType.toUpperCase()})`, 14, Math.max(nextY, 24));
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated: ${format(new Date(), "PPpp")}`, 14, Math.max(nextY + 5, 29));
+
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `Total Charged: PKR ${summary.totDebit.toLocaleString()}  |  Total Paid: PKR ${summary.totCredit.toLocaleString()}  |  Balance Due: PKR ${summary.balance.toLocaleString()}`,
+      14,
+      Math.max(nextY + 11, 35)
+    );
+
+    const tableData = rawRows.map((r) => [
+      r.date,
+      r.booking_ref || r.reference_no || "-",
+      r.notes || r.type.toUpperCase(),
+      r.account_name || r.method || "-",
+      r.debit > 0 ? `PKR ${r.debit.toLocaleString()}` : "-",
+      r.credit > 0 ? `PKR ${r.credit.toLocaleString()}` : "-",
+      `PKR ${(r.running_balance || 0).toLocaleString()}`,
+    ]);
+
+    autoTable(doc, {
+      head: [["Date", "Ref/PNR", "Particulars", "Account/Method", "Debit", "Credit", "Balance"]],
+      body: tableData,
+      startY: Math.max(nextY + 15, 39),
+      styles: { fontSize: 8, cellPadding: 2 },
+      headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
+    });
+
+    const pageCount = doc.getNumberOfPages();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    for (let i = 1; i <= pageCount; i += 1) {
+      doc.setPage(i);
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`${branding.agencyName} • Party Statement`, 14, pageHeight - 7);
+      doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
+    }
+
+    return doc;
+  };
+
   // Export PDF
   const handleExportPDF = async () => {
     try {
-      const branding = await getBrandingAsync();
-      const primaryRgb = hexToRgb(branding.brandColor);
-      const contrastRgb = getContrastTextRgb(primaryRgb);
-      const doc = new jsPDF("portrait", "mm", "a4");
-      const pageWidth = doc.internal.pageSize.getWidth();
-
-      doc.setFillColor(...primaryRgb);
-      doc.rect(0, 0, pageWidth, 4, "F");
-
-      let leftX = 14;
-      if (branding.logo) {
-        const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
-        if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(15);
-      doc.setTextColor(15, 23, 42);
-      doc.text(branding.agencyName, leftX, 14);
-
-      const contactParts = formatBrandingContactParts(branding);
-      let nextY = 20;
-      if (contactParts.length > 0) {
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8);
-        doc.setTextColor(100, 116, 139);
-        doc.text(doc.splitTextToSize(contactParts.join("  |  "), 170).slice(0, 1), leftX, nextY);
-        nextY += 5;
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(30, 41, 59);
-      doc.text(`Party Statement: ${partyName} (${partyType.toUpperCase()})`, 14, Math.max(nextY, 24));
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Generated: ${format(new Date(), "PPpp")}`, 14, Math.max(nextY + 5, 29));
-
-      // Summary block
-      doc.setFontSize(9.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(
-        `Total Charged: PKR ${summary.totDebit.toLocaleString()}  |  Total Paid: PKR ${summary.totCredit.toLocaleString()}  |  Balance Due: PKR ${summary.balance.toLocaleString()}`,
-        14,
-        Math.max(nextY + 11, 35)
-      );
-
-      const tableData = rawRows.map((r) => [
-        r.date,
-        r.booking_ref || r.reference_no || "-",
-        r.notes || r.type.toUpperCase(),
-        r.account_name || r.method || "-",
-        r.debit > 0 ? `PKR ${r.debit.toLocaleString()}` : "-",
-        r.credit > 0 ? `PKR ${r.credit.toLocaleString()}` : "-",
-        `PKR ${(r.running_balance || 0).toLocaleString()}`,
-      ]);
-
-      autoTable(doc, {
-        head: [["Date", "Ref/PNR", "Particulars", "Account/Method", "Debit", "Credit", "Balance"]],
-        body: tableData,
-        startY: Math.max(nextY + 15, 39),
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
-      });
-
-      const pageCount = doc.getNumberOfPages();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      for (let i = 1; i <= pageCount; i += 1) {
-        doc.setPage(i);
-        doc.setFontSize(7.5);
-        doc.setTextColor(148, 163, 184);
-        doc.text(`${branding.agencyName} • Party Statement`, 14, pageHeight - 7);
-        doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
-      }
-
+      const doc = await buildStatementPdfDoc();
       openPdfInNewTab(doc, `${partyName.replace(/\s+/g, "_")}_Statement.pdf`);
       toast.success("Statement PDF opened in a new tab");
     } catch (err: unknown) {
       handleSupabaseError(err, "Export failed. Please try again.", "PartyLedgerAndStatement.export");
     }
+  };
+
+  const handleShareStatementWhatsApp = () => {
+    openWhatsAppShare({
+      documentLabel: `Party Statement — ${partyName}`,
+      documentType: "statement",
+      documentNumber: partyName,
+      recipientName: partyName,
+      amount: summary.balance,
+      attachments: [
+        {
+          key: "party_statement_pdf",
+          label: "Party Statement PDF",
+          fileName: buildCleanDocumentFilename("Statement", partyName),
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const doc = await buildStatementPdfDoc();
+            return jsPdfDocToUint8Array(doc);
+          },
+        },
+      ],
+    });
   };
 
   return (
@@ -382,6 +414,10 @@ export function PartyLedgerAndStatement({
                 <FileText className="w-3.5 h-3.5 text-red-600" />
                 <span className="hidden sm:inline">PDF</span>
               </Button>
+              <ShareWhatsAppButton
+                mode="button"
+                onClick={handleShareStatementWhatsApp}
+              />
               <Button variant="ghost" size="icon" onClick={() => refetch()} className="h-8 w-8 text-muted-foreground">
                 <RefreshCw className="w-3.5 h-3.5" />
               </Button>
@@ -464,6 +500,10 @@ export function PartyLedgerAndStatement({
                 <Download className="w-3.5 h-3.5" />
                 Download PDF
               </Button>
+              <ShareWhatsAppButton
+                mode="button"
+                onClick={handleShareStatementWhatsApp}
+              />
               <Button variant="outline" size="sm" onClick={() => window.print()} className="h-8 text-xs gap-1.5">
                 <Printer className="w-3.5 h-3.5" />
                 Print
@@ -653,6 +693,11 @@ export function PartyLedgerAndStatement({
           </CardContent>
         </Card>
       )}
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </div>
   );
 }

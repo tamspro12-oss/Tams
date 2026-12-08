@@ -44,6 +44,11 @@ import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import { cn } from "@/lib/utils";
 import { CopyValue } from "@/components/ui/CopyValue";
 import { cleanPastedSearch, matchesSmartSearch } from "@/lib/searchUtils";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -72,6 +77,7 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
   const [includeReversed, setIncludeReversed] = useState<boolean>(true);
   const [txToReverse, setTxToReverse] = useState<TransactionItem | null>(null);
   const [reversalReason, setReversalReason] = useState<string>("");
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   const { accounts } = useAccounts();
   const { clients } = useClients();
@@ -196,76 +202,81 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
     }
   };
 
+  const buildLedgerPdfDoc = async () => {
+    const branding = await getBrandingAsync();
+    const primaryRgb = hexToRgb(branding.brandColor);
+    const contrastRgb = getContrastTextRgb(primaryRgb);
+    const doc = new jsPDF("landscape", "mm", "a4");
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    doc.setFillColor(...primaryRgb);
+    doc.rect(0, 0, pageWidth, 4, "F");
+
+    let leftX = 14;
+    if (branding.logo) {
+      const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
+      if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(15);
+    doc.setTextColor(15, 23, 42);
+    doc.text(branding.agencyName, leftX, 14);
+
+    const contactParts = formatBrandingContactParts(branding);
+    if (contactParts.length > 0) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(contactParts.join("  |  "), leftX, 19);
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text("Agency-Wide Financial Ledger", pageWidth - 14, 14, { align: "right" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated: ${format(new Date(), "PPpp")}`, pageWidth - 14, 19.5, { align: "right" });
+
+    const tableData = filteredTransactions.map((tx) => [
+      tx.date,
+      tx.type.toUpperCase(),
+      tx.reference_no || tx.booking_ref || "-",
+      tx.party_name || "-",
+      tx.account_name || "Cash",
+      tx.debit ? `PKR ${tx.debit.toLocaleString()}` : "-",
+      tx.credit ? `PKR ${tx.credit.toLocaleString()}` : "-",
+      tx.running_balance !== undefined ? `PKR ${tx.running_balance.toLocaleString()}` : "-",
+      tx.notes || "",
+    ]);
+
+    autoTable(doc, {
+      head: [["Date", "Type", "Ref/PNR", "Party", "Account", "Debit (In)", "Credit (Out)", "Balance", "Notes"]],
+      body: tableData,
+      startY: 26,
+      styles: { fontSize: 8, cellPadding: 2 },
+      headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
+    });
+
+    const pageCount = doc.getNumberOfPages();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    for (let i = 1; i <= pageCount; i += 1) {
+      doc.setPage(i);
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`${branding.agencyName} • Financial Ledger`, 14, pageHeight - 7);
+      doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
+    }
+
+    return doc;
+  };
+
   // Export to PDF
   const handleExportPDF = async () => {
     try {
-      const branding = await getBrandingAsync();
-      const primaryRgb = hexToRgb(branding.brandColor);
-      const contrastRgb = getContrastTextRgb(primaryRgb);
-      const doc = new jsPDF("landscape", "mm", "a4");
-      const pageWidth = doc.internal.pageSize.getWidth();
-
-      doc.setFillColor(...primaryRgb);
-      doc.rect(0, 0, pageWidth, 4, "F");
-
-      let leftX = 14;
-      if (branding.logo) {
-        const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
-        if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(15);
-      doc.setTextColor(15, 23, 42);
-      doc.text(branding.agencyName, leftX, 14);
-
-      const contactParts = formatBrandingContactParts(branding);
-      if (contactParts.length > 0) {
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8);
-        doc.setTextColor(100, 116, 139);
-        doc.text(contactParts.join("  |  "), leftX, 19);
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(30, 41, 59);
-      doc.text("Agency-Wide Financial Ledger", pageWidth - 14, 14, { align: "right" });
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Generated: ${format(new Date(), "PPpp")}`, pageWidth - 14, 19.5, { align: "right" });
-
-      const tableData = filteredTransactions.map((tx) => [
-        tx.date,
-        tx.type.toUpperCase(),
-        tx.reference_no || tx.booking_ref || "-",
-        tx.party_name || "-",
-        tx.account_name || "Cash",
-        tx.debit ? `PKR ${tx.debit.toLocaleString()}` : "-",
-        tx.credit ? `PKR ${tx.credit.toLocaleString()}` : "-",
-        tx.running_balance !== undefined ? `PKR ${tx.running_balance.toLocaleString()}` : "-",
-        tx.notes || "",
-      ]);
-
-      autoTable(doc, {
-        head: [["Date", "Type", "Ref/PNR", "Party", "Account", "Debit (In)", "Credit (Out)", "Balance", "Notes"]],
-        body: tableData,
-        startY: 26,
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
-      });
-
-      const pageCount = doc.getNumberOfPages();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      for (let i = 1; i <= pageCount; i += 1) {
-        doc.setPage(i);
-        doc.setFontSize(7.5);
-        doc.setTextColor(148, 163, 184);
-        doc.text(`${branding.agencyName} • Financial Ledger`, 14, pageHeight - 7);
-        doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
-      }
-
+      const doc = await buildLedgerPdfDoc();
       openPdfInNewTab(doc, `Agency_Ledger_${format(new Date(), "yyyyMMdd")}.pdf`);
       toast.success("Ledger PDF opened in a new tab");
     } catch (err: unknown) {
@@ -465,6 +476,31 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
                 <FileText className="w-3.5 h-3.5 text-red-600" />
                 <span>PDF</span>
               </Button>
+              <ShareWhatsAppButton
+                mode="button"
+                disabled={filteredTransactions.length === 0}
+                onClick={() => {
+                  const dateTag = format(new Date(), "yyyyMMdd");
+                  openWhatsAppShare({
+                    documentLabel: "Agency Financial Ledger",
+                    documentType: "ledger",
+                    documentNumber: `${dateRange.start || "All"}-to-${dateRange.end || "All"}`,
+                    extraMessageLine: `Period: ${dateRange.start || "All"} to ${dateRange.end || "All"}`,
+                    attachments: [
+                      {
+                        key: "ledger_pdf",
+                        label: "Agency Financial Ledger PDF",
+                        fileName: buildCleanDocumentFilename("Agency-Ledger", dateTag),
+                        defaultChecked: true,
+                        buildPdfBytes: async () => {
+                          const doc = await buildLedgerPdfDoc();
+                          return jsPdfDocToUint8Array(doc);
+                        },
+                      },
+                    ],
+                  });
+                }}
+              />
               {onOpenAddEntry && (
                 <Button
                   size="sm"
@@ -663,6 +699,11 @@ export function AgencyLedgerTab({ onOpenAddEntry, onOpenPartyCard }: AgencyLedge
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </div>
   );
 }

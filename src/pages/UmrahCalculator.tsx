@@ -21,8 +21,13 @@ import {
   ChevronRight,
   AlertTriangle,
 } from "lucide-react";
-import { exportUmrahSummaryPdf } from "@/lib/umrahSummaryPdf";
+import { buildUmrahSummaryPdfDoc, exportUmrahSummaryPdf } from "@/lib/umrahSummaryPdf";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -114,6 +119,7 @@ const SHARING_TYPES = ["Sharing", "Quint", "Quad", "Triple", "Double"] as const;
 export default function UmrahCalculator() {
   const navigate = useNavigate();
   const { getBrandingAsync } = useAgencyBranding();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   // Exchange Rate
   const [sarToPkrRate, setSarToPkrRate] = useState("77.50");
@@ -586,6 +592,65 @@ export default function UmrahCalculator() {
       console.error(e);
       toast.error("Failed to generate PDF");
     }
+  };
+
+  const handleShareWhatsApp = () => {
+    if (!result) {
+      toast.error("Please calculate first");
+      return;
+    }
+    const formattedHotels = hotels.map((h) => ({
+      city: (h.city === "makkah" ? "Makkah" : "Madinah") as "Makkah" | "Madinah",
+      name: h.name || (h.city === "makkah" ? "Makkah Hotel" : "Madinah Hotel"),
+      sharingType: h.sharingType,
+      rateMode: h.rateMode,
+      rate: h.rate,
+      nights: h.nights,
+      currency: hotelCurrency,
+    }));
+    const dateTag = format(new Date(), "yyyyMMdd");
+    openWhatsAppShare({
+      documentLabel: "Umrah Package Quotation",
+      documentType: "umrah_quote",
+      documentNumber: `${result.nights}-Nights-${result.totalPassengers}-Pax`,
+      amount: Math.round(result.finalTotal),
+      extraMessageLine: `Per Person: PKR ${Math.round(result.perPerson).toLocaleString("en-PK")}`,
+      attachments: [
+        {
+          key: "umrah_pdf",
+          label: "Umrah Package Summary PDF",
+          fileName: buildCleanDocumentFilename("Umrah-Quotation", dateTag),
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const branding = await getBrandingAsync();
+            const { doc } = buildUmrahSummaryPdfDoc({
+              branding,
+              arrivalDate: arrivalDate || null,
+              departureDate: departureDate || null,
+              sarToPkrRate,
+              hotels: formattedHotels,
+              visaFee,
+              visaCurrency,
+              ticketCost,
+              ticketCurrency,
+              transport,
+              transportCurrency,
+              ziyarat,
+              ziyaratCurrency,
+              food,
+              foodCurrency,
+              serviceCharges,
+              serviceChargesCurrency,
+              adultCount,
+              childCount,
+              infantCount,
+              result,
+            });
+            return jsPdfDocToUint8Array(doc);
+          },
+        },
+      ],
+    });
   };
 
   const handleCopyQuote = () => {
@@ -1477,6 +1542,13 @@ export default function UmrahCalculator() {
                 <span>Download Summary</span>
               </Button>
 
+              <ShareWhatsAppButton
+                mode="button"
+                label="Send via WhatsApp"
+                className="h-10 px-3"
+                onClick={handleShareWhatsApp}
+              />
+
               {/* Save Draft (outlined, dark text, visible border) */}
               <TooltipProvider delayDuration={200}>
                 <Tooltip>
@@ -2021,6 +2093,11 @@ export default function UmrahCalculator() {
                     <FileDown className="w-3.5 h-3.5" />
                     <span>Download PDF</span>
                   </Button>
+                  <ShareWhatsAppButton
+                    mode="button"
+                    className="h-11 min-h-[44px] text-xs gap-1"
+                    onClick={handleShareWhatsApp}
+                  />
                   <Button
                     onClick={handleCopyQuote}
                     variant="outline"
@@ -2066,6 +2143,11 @@ export default function UmrahCalculator() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </div>
   );
 }

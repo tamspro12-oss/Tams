@@ -27,6 +27,10 @@ import {
   type PartyLedgerResult,
 } from "@/lib/partyLedger";
 import { DateRangeFilter, type DateRangeFilterValue } from "@/components/DateRangeFilter";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   AlertCircle,
   Calendar,
@@ -59,8 +63,9 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
 }) => {
   const navigate = useNavigate();
   const { data: agency } = useAgency();
-  const { getBrandingAsync } = useAgencyBranding();
+  const { branding, getBrandingAsync } = useAgencyBranding();
   const queryClient = useQueryClient();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   const [dateFilter, setDateFilter] = useState<DateRangeFilterValue>({
     preset: "this_month",
@@ -193,37 +198,33 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
     }
   };
 
-  const handleSendWhatsApp = async () => {
+  const handleSendWhatsApp = () => {
     if (!ensureValidStatement() || busyAction) return;
-    setBusyAction("whatsapp");
-    try {
-      const rawPhone = (party.whatsapp || party.phone || "").replace(/[^0-9]/g, "");
-      const message = buildStatementWhatsAppText(statement, agency?.name);
-      const url = rawPhone
-        ? `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`
-        : `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-      const opened = window.open(url, "_blank", "noopener,noreferrer");
-      if (!opened) {
-        const blockedMsg =
-          "Your browser blocked opening WhatsApp. Please allow popups or download the PDF instead.";
-        setSendError(blockedMsg);
-        toast.error(blockedMsg);
-        return;
-      }
-
-      toast.success("WhatsApp opened with the statement summary.");
-    } catch (err) {
-      const friendly = logAndFriendlyMessage(
-        "SendStatement.WhatsApp",
-        err,
-        "Could not open WhatsApp. Please try again."
-      );
-      setSendError(friendly);
-      toast.error(friendly);
-    } finally {
-      setBusyAction(null);
-    }
+    const defaultMessage = buildStatementWhatsAppText(statement, branding.agencyName || agency?.name);
+    const dateTag =
+      statement.period.fromDate && statement.period.toDate
+        ? `${statement.period.fromDate}-to-${statement.period.toDate}`
+        : "All-Time";
+    openWhatsAppShare({
+      documentLabel: `Account Statement — ${party.name}`,
+      documentType: "statement",
+      documentNumber: `${party.name} (${statement.period.summaryText})`,
+      defaultPhone: party.whatsapp || party.phone || "",
+      recipientName: party.name,
+      defaultMessage,
+      attachments: [
+        {
+          key: "statement_pdf",
+          label: "Account Statement PDF",
+          fileName: buildCleanDocumentFilename("Statement", `${party.name}-${dateTag}`),
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const { doc } = await buildPdfDoc();
+            return jsPdfDocToUint8Array(doc);
+          },
+        },
+      ],
+    });
   };
 
   const handleSendEmail = async () => {
@@ -561,6 +562,11 @@ export const SendStatementDialog: React.FC<SendStatementDialogProps> = ({
           </div>
         </div>
       </DialogContent>
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </Dialog>
   );
 };

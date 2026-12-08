@@ -26,12 +26,14 @@ import {
   scheduleCoalescedFinancialRefresh,
 } from "@/lib/accountingEngine";
 import {
+  buildRefundRegisterPdfDoc,
   buildRefundVoucherPdfDoc,
   downloadRefundRegisterPdf,
   generateRefundVoucherPdf,
 } from "@/lib/pdf/refundPdf";
 import {
   buildExpensePdfDataFromRow,
+  buildExpenseVoucherPdfDoc,
   generateExpenseVoucherPdf,
 } from "@/lib/pdf/expensePdf";
 import {
@@ -76,6 +78,11 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import { hasBookingPdfForInvoice } from "@/lib/invoiceEmailAttachments";
 import {
   createBookingEmailBody,
@@ -117,6 +124,7 @@ import {
 import { EditedBadge } from "@/components/audit/EditedBadge";
 import { DocumentEditHistoryDialog } from "@/components/audit/DocumentEditHistoryDialog";
 import { TableRowActions } from "@/components/sales/TableRowActions";
+import { createWhatsAppRowAction } from "@/components/sales/whatsappRowAction";
 import {
   canEditSalesDocument,
   parseExpenseMetadataFromNotes,
@@ -160,6 +168,7 @@ export default function SalesExpensesHub() {
   const [inspectedInvoice, setInspectedInvoice] = useState<any | null>(null);
   const [inspectedVoucher, setInspectedVoucher] = useState<any | null>(null);
   const [emailPayload, setEmailPayload] = useState<DocumentEmailPayload | null>(null);
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
   const {
     isSubUser,
     isActive,
@@ -694,6 +703,117 @@ export default function SalesExpensesHub() {
     });
   };
 
+  const openBookingInvoiceWhatsAppDialog = (inv: any) => {
+    const invNo = inv.invoice_no || "Invoice";
+    const cName = inv.party?.name || inv.client_name || "Customer";
+    const showBookingPdf = hasBookingPdfForInvoice(inv);
+    const attachments = [
+      {
+        key: "invoice_pdf",
+        label: "Invoice PDF",
+        fileName: buildCleanDocumentFilename("Invoice", invNo),
+        defaultChecked: true,
+        buildPdfBytes: async () => {
+          const branding = await getBrandingAsync();
+          const doc = buildBookingInvoicePdfDoc(
+            buildBookingPdfDataFromInvoice(inv, branding)
+          );
+          return jsPdfDocToUint8Array(doc);
+        },
+      },
+      ...(showBookingPdf
+        ? [
+            {
+              key: "booking_pdf",
+              label: "Booking PDF",
+              fileName: buildCleanDocumentFilename("Booking", invNo),
+              defaultChecked: true,
+              buildPdfBytes: async () => {
+                const branding = await getBrandingAsync();
+                const doc = buildBookingConfirmationPdfDoc(
+                  buildBookingPdfDataFromInvoice(inv, branding)
+                );
+                return jsPdfDocToUint8Array(doc);
+              },
+            },
+          ]
+        : []),
+    ];
+
+    openWhatsAppShare({
+      documentLabel: `Invoice ${invNo}`,
+      documentType: "invoice",
+      documentNumber: invNo,
+      defaultPhone: inv.party?.whatsapp || inv.party?.phone || inv.phone || "",
+      recipientName: cName,
+      amount: Number(inv.client_amount) || 0,
+      extraMessageLine: inv.pnr ? `PNR: ${inv.pnr}` : undefined,
+      attachments,
+    });
+  };
+
+  const openRefundVoucherWhatsAppDialog = (r: any, fallbackPhone?: string | null) => {
+    const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+    const rNo = r.refund_no || r.reference_no || "Refund";
+    const actionType: "refund" | "void" =
+      String(r.refund_type || "refund").toLowerCase() === "void" ? "void" : "refund";
+    const voucherLabel = actionType === "void" ? "Booking Void Voucher" : "Customer Refund Voucher";
+    const partyName = getRefundPartyName(r);
+
+    openWhatsAppShare({
+      documentLabel: `${voucherLabel} (${rNo})`,
+      documentType: "refund",
+      documentNumber: rNo,
+      defaultPhone:
+        fallbackPhone ||
+        linkedInv?.party?.whatsapp ||
+        linkedInv?.party?.phone ||
+        "",
+      recipientName: partyName,
+      amount: getRefundClientAmount(r),
+      attachments: [
+        {
+          key: "refund_pdf",
+          label: voucherLabel,
+          fileName: buildCleanDocumentFilename("Refund", rNo),
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const branding = await getBrandingAsync();
+            const doc = buildRefundVoucherPdfDoc({
+              refundNo: rNo,
+              refundDate: r.refund_date || "",
+              actionType,
+              partyName,
+              invoiceNo: getRefundInvoiceNo(r) || undefined,
+              ticketNo: r.ticket_no || linkedInv?.ticket_no || undefined,
+              pnr: r.pnr || linkedInv?.pnr || undefined,
+              reason: r.reason || "Refund",
+              notes: r.notes || undefined,
+              clientRefundAmount: getRefundClientAmount(r),
+              serviceCharge: getRefundServiceCharge(r),
+              vendorRefundAmount: getRefundVendorAmount(r),
+              vendorRefundStatus: isVendorRefundPending(r)
+                ? "Pending"
+                : getRefundVendorAmount(r) > 0
+                  ? "Received"
+                  : "None",
+              paymentMode: r.payment_mode || "cash",
+              bankOrAccountName:
+                r.bank_name ||
+                (String(r.payment_mode || "").toLowerCase() === "bank"
+                  ? "Bank Account"
+                  : "Cash in Hand"),
+              isEdited: r.is_edited,
+              lastEditedAt: r.last_edited_at,
+              branding,
+            });
+            return jsPdfDocToUint8Array(doc);
+          },
+        },
+      ],
+    });
+  };
+
   // 1. Booking Invoices (Single-Screen Viewport Fit):
   // Invoice # | Date | Service | Client | PDF / Edit | Status | Remaining Amount (PKR) | Paid Amount (PKR) | Total Amount (PKR)
   const invoiceColumns: GridColumn[] = [
@@ -753,7 +873,7 @@ export default function SalesExpensesHub() {
     {
       key: "actions",
       header: "PDF / Email / Edit",
-      width: 130,
+      width: 154,
       align: "center",
       sortable: false,
       filterable: false,
@@ -790,6 +910,10 @@ export default function SalesExpensesHub() {
                 openBookingInvoiceEmailDialog(inv);
               },
             },
+            createWhatsAppRowAction({
+              ariaLabel: `Send invoice ${inv.invoice_no} via WhatsApp`,
+              onClick: () => openBookingInvoiceWhatsAppDialog(inv),
+            }),
             {
               key: "edit",
               icon: <Pencil className="w-3.5 h-3.5" />,
@@ -1097,6 +1221,12 @@ export default function SalesExpensesHub() {
             >
               <Mail className="w-3 h-3" /> Send Invoice by email
             </Button>
+            <ShareWhatsAppButton
+              mode="button"
+              label="Send via WhatsApp"
+              className="h-7 text-xs"
+              onClick={() => openBookingInvoiceWhatsAppDialog(inv)}
+            />
           </div>
         </div>
       </div>
@@ -1189,8 +1319,8 @@ export default function SalesExpensesHub() {
     {
       key: "actions",
       header: "PDF / Email / Edit",
-      width: 115,
-      minWidth: 115,
+      width: 138,
+      minWidth: 138,
       align: "center",
       sortable: false,
       filterable: false,
@@ -1346,6 +1476,57 @@ export default function SalesExpensesHub() {
                   });
                 },
               },
+              createWhatsAppRowAction({
+                ariaLabel: `Send voucher ${v.voucher_no} via WhatsApp`,
+                onClick: () => {
+                  const vNo = v.voucher_no || "Voucher";
+                  const pName = v.party?.name || "Customer";
+                  if (isRefundVoucher) {
+                    openRefundVoucherWhatsAppDialog(
+                      v._sourceRefund,
+                      v.party?.whatsapp || v.party?.phone || ""
+                    );
+                    return;
+                  }
+                  const isRec = v.direction === "received";
+                  const voucherLabel = isRec ? "Payment Receipt Voucher" : "Payment Voucher";
+                  openWhatsAppShare({
+                    documentLabel: `${voucherLabel} (${vNo})`,
+                    documentType: "voucher",
+                    documentNumber: vNo,
+                    defaultPhone: v.party?.whatsapp || v.party?.phone || "",
+                    recipientName: pName,
+                    amount: Number(v.amount) || 0,
+                    attachments: [
+                      {
+                        key: "voucher_pdf",
+                        label: voucherLabel,
+                        fileName: buildCleanDocumentFilename("Voucher", vNo),
+                        defaultChecked: true,
+                        buildPdfBytes: async () => {
+                          const branding = await getBrandingAsync();
+                          const modeStr = String(v.payment_mode || "cash").toUpperCase();
+                          const doc = buildVoucherReceiptPdfDoc({
+                            voucherNo: vNo,
+                            voucherDate: v.voucher_date,
+                            direction: isRec ? "received" : "paid",
+                            paymentMode: v.payment_mode || "cash",
+                            partyName: pName,
+                            amount: Number(v.amount) || 0,
+                            accountName: v.bank_name ? `${modeStr} (${v.bank_name})` : `${modeStr} Account`,
+                            referenceNo: v.reference_no,
+                            notes: v.notes,
+                            isEdited: v.is_edited,
+                            lastEditedAt: v.last_edited_at,
+                            branding,
+                          });
+                          return jsPdfDocToUint8Array(doc);
+                        },
+                      },
+                    ],
+                  });
+                },
+              }),
               {
                 key: "edit",
                 icon: <Pencil className="w-3.5 h-3.5" />,
@@ -1604,8 +1785,8 @@ export default function SalesExpensesHub() {
     {
       key: "actions",
       header: "Actions",
-      width: 110,
-      minWidth: 110,
+      width: 134,
+      minWidth: 134,
       align: "center",
       sortable: false,
       filterable: false,
@@ -1624,6 +1805,10 @@ export default function SalesExpensesHub() {
                 void handleOpenRefundVoucherPdf(r);
               },
             },
+            createWhatsAppRowAction({
+              ariaLabel: `Send refund ${r.refund_no || "voucher"} via WhatsApp`,
+              onClick: () => openRefundVoucherWhatsAppDialog(r),
+            }),
             {
               key: "edit",
               icon: <Pencil className="w-3.5 h-3.5" />,
@@ -1834,8 +2019,8 @@ export default function SalesExpensesHub() {
     {
       key: "actions",
       header: "PDF / Edit",
-      width: 96,
-      minWidth: 96,
+      width: 120,
+      minWidth: 120,
       align: "center",
       sortable: false,
       filterable: false,
@@ -1858,6 +2043,33 @@ export default function SalesExpensesHub() {
                   generateExpenseVoucherPdf(buildExpensePdfDataFromRow(e, branding));
                 },
               },
+              createWhatsAppRowAction({
+                ariaLabel: `Send expense ${expNo} via WhatsApp`,
+                onClick: () => {
+                  openWhatsAppShare({
+                    documentLabel: `Expense Voucher (${expNo})`,
+                    documentType: "expense",
+                    documentNumber: expNo,
+                    recipientName: e.expense_type || e.category || "Expense",
+                    amount: Number(e.amount) || 0,
+                    attachments: [
+                      {
+                        key: "expense_pdf",
+                        label: "Expense Voucher PDF",
+                        fileName: buildCleanDocumentFilename("Expense", expNo),
+                        defaultChecked: true,
+                        buildPdfBytes: async () => {
+                          const branding = await getBrandingAsync();
+                          const doc = buildExpenseVoucherPdfDoc(
+                            buildExpensePdfDataFromRow(e, branding)
+                          );
+                          return jsPdfDocToUint8Array(doc);
+                        },
+                      },
+                    ],
+                  });
+                },
+              }),
               {
                 key: "edit",
                 icon: <Pencil className="w-3.5 h-3.5" />,
@@ -2273,6 +2485,64 @@ export default function SalesExpensesHub() {
               <Download className="w-3.5 h-3.5" />
               Download PDF
             </Button>
+
+            <ShareWhatsAppButton
+              mode="button"
+              disabled={filteredRefunds.length === 0}
+              className="h-9 shrink-0"
+              onClick={() => {
+                const dateLabel = formatDateRangeLabel(refundDateFilter);
+                openWhatsAppShare({
+                  documentLabel: `Refunds & Voids Register (${dateLabel})`,
+                  documentType: "report",
+                  documentNumber: `Refunds-${dateLabel}`,
+                  attachments: [
+                    {
+                      key: "refund_register_pdf",
+                      label: "Refunds & Voids Register PDF",
+                      fileName: buildCleanDocumentFilename("Refunds-Register", dateLabel),
+                      defaultChecked: true,
+                      buildPdfBytes: async () => {
+                        const branding = await getBrandingAsync();
+                        const rows = filteredRefunds.map((r: any) => {
+                          const linkedInv = r.booking_id ? invoiceById[r.booking_id] : null;
+                          const rNo = r.refund_no || r.reference_no || "REF";
+                          const tktPnr = [r.ticket_no || linkedInv?.ticket_no, r.pnr || linkedInv?.pnr]
+                            .filter(Boolean)
+                            .join(" / ");
+                          return {
+                            refundNo: rNo,
+                            refundDate: r.refund_date || "",
+                            actionType: r.refund_type || "refund",
+                            invoiceNo: getRefundInvoiceNo(r) || "—",
+                            ticketOrPnr: tktPnr || "—",
+                            partyName: getRefundPartyName(r),
+                            reason: r.reason || "Refund",
+                            paymentMode: r.payment_mode || "cash",
+                            bankOrAccount: r.bank_name || "Cash in Hand",
+                            clientRefundAmount: getRefundClientAmount(r),
+                            serviceCharge: getRefundServiceCharge(r),
+                            vendorRefundAmount: getRefundVendorAmount(r),
+                            vendorRefundStatus: isVendorRefundPending(r)
+                              ? "Pending"
+                              : getRefundVendorAmount(r) > 0
+                                ? "Received"
+                                : "—",
+                          };
+                        });
+                        const doc = buildRefundRegisterPdfDoc({
+                          rows,
+                          dateLabel,
+                          searchQuery: refundSearch,
+                          branding,
+                        });
+                        return jsPdfDocToUint8Array(doc);
+                      },
+                    },
+                  ],
+                });
+              }}
+            />
           </div>
 
           <ExcelGrid
@@ -2521,6 +2791,12 @@ export default function SalesExpensesHub() {
       <SendDocumentEmailDialog
         payload={emailPayload}
         onClose={() => setEmailPayload(null)}
+      />
+
+      {/* Free WhatsApp PDF Share */}
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
       />
     </div>
   );

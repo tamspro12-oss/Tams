@@ -64,7 +64,7 @@ const num = (v: string | number) => {
   return isNaN(n) ? 0 : n;
 };
 
-export function exportUmrahSummaryPdf(d: UmrahSummaryData) {
+export function buildUmrahSummaryPdfDoc(d: UmrahSummaryData): { doc: jsPDF; filename: string } {
   const branding: AgencyBranding = enrichWithCachedBranding(
     d.branding ??
       resolveAgencyBrandingFromRecords({
@@ -255,5 +255,10 @@ export function exportUmrahSummaryPdf(d: UmrahSummaryData) {
   );
 
   const filename = `Umrah_Quotation_${format(new Date(), "yyyyMMdd_HHmmss")}.pdf`;
+  return { doc, filename };
+}
+
+export function exportUmrahSummaryPdf(d: UmrahSummaryData) {
+  const { doc, filename } = buildUmrahSummaryPdfDoc(d);
   openPdfInNewTab(doc, filename);
 }

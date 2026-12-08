@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   Pencil, DollarSign, Trash2, Mail, Download,
   ChevronDown, ChevronUp, MapPin, Plane, Users,
-  MoreHorizontal, CreditCard
+  MoreHorizontal, CreditCard, MessageCircle
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InlinePaymentHistory } from "@/components/InlinePaymentHistory";
@@ -14,6 +14,14 @@ import { EmailBookingButton } from "@/components/EmailBookingButton";
 import { DirectInvoiceButton } from "@/components/DirectInvoiceButton";
 import { EmailInvoiceButton } from "@/components/EmailInvoiceButton";
 import { PermissionGate } from "@/components/PermissionGate";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { useAgency } from "@/hooks/useAgency";
+import { useAgencyBranding } from "@/hooks/useAgencyBranding";
+import { generateInvoicePDF } from "@/lib/invoiceGenerator";
+import { generateBookingConfirmationPDF } from "@/lib/bookingPdfGenerator";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +40,9 @@ interface MobileClientCardProps {
 
 export function MobileClientCard({ client, vendorName, onEdit, onDelete, onPayment }: MobileClientCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const { data: agency } = useAgency();
+  const { getBrandingAsync } = useAgencyBranding();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   const sellingPrice = client.selling_price || 0;
   const purchasePrice = client.purchasing_price || 0;
@@ -53,6 +64,7 @@ export function MobileClientCard({ client, vendorName, onEdit, onDelete, onPayme
     : (client.destination || "—");
 
   return (
+    <>
     <Card className="overflow-hidden border-border/60 shadow-sm hover:shadow-md transition-shadow duration-200">
       {/* Main Card Content - Tappable */}
       <button
@@ -171,6 +183,48 @@ export function MobileClientCard({ client, vendorName, onEdit, onDelete, onPayme
             <DropdownMenuItem className="gap-2" asChild>
               <div><EmailInvoiceButton client={client} /></div>
             </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-2 text-emerald-700 dark:text-emerald-400"
+              onClick={() => {
+                const refNo = client.pnr || client.name || "Booking";
+                openWhatsAppShare({
+                  documentLabel: `Invoice & Booking — ${client.name || "Client"}`,
+                  documentType: "invoice",
+                  documentNumber: refNo,
+                  defaultPhone: client.whatsapp || client.phone || client.contact_number || "",
+                  recipientName: client.name || "Client",
+                  amount: sellingPrice,
+                  attachments: [
+                    {
+                      key: "invoice_pdf",
+                      label: "Invoice PDF",
+                      fileName: buildCleanDocumentFilename("Invoice", refNo),
+                      defaultChecked: true,
+                      buildPdfBytes: async () => {
+                        const branding = await getBrandingAsync();
+                        const { doc } = await generateInvoicePDF(client, agency, branding);
+                        return jsPdfDocToUint8Array(doc);
+                      },
+                    },
+                    {
+                      key: "booking_pdf",
+                      label: "Booking PDF",
+                      fileName: buildCleanDocumentFilename("Booking", refNo),
+                      defaultChecked: true,
+                      buildPdfBytes: async () => {
+                        const branding = await getBrandingAsync();
+                        const vendorObj = vendorName ? { name: vendorName } : undefined;
+                        const { doc } = await generateBookingConfirmationPDF(client, vendorObj, branding);
+                        return jsPdfDocToUint8Array(doc);
+                      },
+                    },
+                  ],
+                });
+              }}
+            >
+              <MessageCircle className="h-4 w-4 text-emerald-600" />
+              Send via WhatsApp
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <PermissionGate module="clients" action="delete">
               <DropdownMenuItem
@@ -223,5 +277,11 @@ export function MobileClientCard({ client, vendorName, onEdit, onDelete, onPayme
         </div>
       )}
     </Card>
+
+    <ShareWhatsAppDialog
+      payload={whatsappPayload}
+      onClose={closeWhatsAppShare}
+    />
+    </>
   );
 }

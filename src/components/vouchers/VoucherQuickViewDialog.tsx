@@ -13,6 +13,11 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import { createVoucherEmailBody, jsPdfDocToBase64 } from "@/lib/emailService";
 import { Mail, Printer } from "lucide-react";
 
@@ -29,6 +34,7 @@ export const VoucherQuickViewDialog: React.FC<VoucherQuickViewDialogProps> = ({
 }) => {
   const { getBrandingAsync } = useAgencyBranding();
   const [emailPayload, setEmailPayload] = useState<DocumentEmailPayload | null>(null);
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
   const displayPartyName = voucher?.party?.name || fallbackPartyName || "Customer";
   const isReceived = voucher?.direction === "received" || voucher?.direction === "in";
 
@@ -173,6 +179,53 @@ export const VoucherQuickViewDialog: React.FC<VoucherQuickViewDialogProps> = ({
                     <Mail className="w-3.5 h-3.5" />
                     Send by email
                   </Button>
+                  <ShareWhatsAppButton
+                    mode="button"
+                    label="Send via WhatsApp"
+                    onClick={() => {
+                      const vNo = voucher.voucher_no || "Voucher";
+                      const voucherLabel = isReceived ? "Payment Receipt Voucher" : "Payment Voucher";
+                      openWhatsAppShare({
+                        documentLabel: `${voucherLabel} (${vNo})`,
+                        documentType: "voucher",
+                        documentNumber: vNo,
+                        defaultPhone: voucher?.party?.whatsapp || voucher?.party?.phone || "",
+                        recipientName: displayPartyName,
+                        amount: Number(voucher.amount) || 0,
+                        attachments: [
+                          {
+                            key: "voucher_pdf",
+                            label: voucherLabel,
+                            fileName: buildCleanDocumentFilename("Voucher", vNo),
+                            defaultChecked: true,
+                            buildPdfBytes: async () => {
+                              const [{ buildVoucherReceiptPdfDoc }, branding] = await Promise.all([
+                                import("@/lib/pdf/voucherReceiptPdf"),
+                                getBrandingAsync(),
+                              ]);
+                              const doc = buildVoucherReceiptPdfDoc({
+                                voucherNo: voucher.voucher_no,
+                                voucherDate: voucher.voucher_date,
+                                direction: isReceived ? "received" : "paid",
+                                paymentMode: voucher.payment_mode || "cash",
+                                partyName: displayPartyName,
+                                amount: Number(voucher.amount) || 0,
+                                accountName: voucher.bank_name
+                                  ? `${String(voucher.payment_mode || "cash").toUpperCase()} (${voucher.bank_name})`
+                                  : `${String(voucher.payment_mode || "cash").toUpperCase()} Account`,
+                                referenceNo: voucher.reference_no,
+                                notes: voucher.notes,
+                                isEdited: voucher.is_edited,
+                                lastEditedAt: voucher.last_edited_at,
+                                branding,
+                              });
+                              return jsPdfDocToUint8Array(doc);
+                            },
+                          },
+                        ],
+                      });
+                    }}
+                  />
                   <Button type="button" size="sm" className="h-8 text-xs" onClick={onClose}>
                     Close
                   </Button>
@@ -186,6 +239,11 @@ export const VoucherQuickViewDialog: React.FC<VoucherQuickViewDialogProps> = ({
       <SendDocumentEmailDialog
         payload={emailPayload}
         onClose={() => setEmailPayload(null)}
+      />
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
       />
     </>
   );

@@ -7,10 +7,14 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator 
 } from "@/components/ui/dropdown-menu";
-import { FileText, FileSpreadsheet, Download, ChevronDown } from "lucide-react";
+import { FileText, FileSpreadsheet, Download, ChevronDown, MessageCircle } from "lucide-react";
 import { useVendors, useClients } from "@/hooks/useStorage";
 import { useAgency } from "@/hooks/useAgency";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   drawBrandLogo,
   formatBrandingContactParts,
@@ -41,6 +45,7 @@ export function VendorAgingReport() {
   const { clients } = useClients();
   const { data: agency } = useAgency();
   const { getBrandingAsync } = useAgencyBranding();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   // Calculate aging data for all vendors (read-only from existing data)
   const agingData = useMemo((): AgingData[] => {
@@ -111,7 +116,7 @@ export function VendorAgingReport() {
     };
   }, [agingData]);
 
-  const exportPDF = async () => {
+  const buildAgingPdfDoc = async () => {
     const branding = await getBrandingAsync();
     const primaryRgb = hexToRgb(branding.brandColor);
     const contrastRgb = getContrastTextRgb(primaryRgb);
@@ -127,7 +132,6 @@ export function VendorAgingReport() {
       if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
     }
 
-    // Header
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
     doc.setTextColor(15, 23, 42);
@@ -151,7 +155,6 @@ export function VendorAgingReport() {
     doc.setTextColor(100);
     doc.text(`Generated: ${format(new Date(), "dd MMM yyyy HH:mm")}`, pageWidth - 14, 20, { align: "right" });
 
-    // Summary Section
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
@@ -173,7 +176,6 @@ export function VendorAgingReport() {
       columnStyles: { 0: { cellWidth: 60 }, 1: { cellWidth: 50 } },
     });
 
-    // Detail Table
     const detailStartY = (doc as any).lastAutoTable.finalY + 12;
     doc.text("Vendor Details", 14, detailStartY);
 
@@ -205,12 +207,16 @@ export function VendorAgingReport() {
       footStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: "bold" },
     });
 
-    // Footer
     const pageHeight = doc.internal.pageSize.height;
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
     doc.text(`${branding.agencyName} • Vendor Aging Report`, 14, pageHeight - 8);
 
+    return doc;
+  };
+
+  const exportPDF = async () => {
+    const doc = await buildAgingPdfDoc();
     openPdfInNewTab(doc, `Vendor_Aging_Report_${format(new Date(), "yyyyMMdd")}.pdf`);
     toast.success("Vendor Aging Report PDF opened in a new tab");
   };
@@ -272,6 +278,7 @@ export function VendorAgingReport() {
   };
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="gap-2">
@@ -285,6 +292,31 @@ export function VendorAgingReport() {
           <FileText className="w-4 h-4 mr-2" />
           Download PDF
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            const dateTag = format(new Date(), "yyyyMMdd");
+            openWhatsAppShare({
+              documentLabel: "Vendor Aging Report",
+              documentType: "report",
+              documentNumber: dateTag,
+              attachments: [
+                {
+                  key: "vendor_aging_pdf",
+                  label: "Vendor Aging Report PDF",
+                  fileName: buildCleanDocumentFilename("Vendor-Aging-Report", dateTag),
+                  defaultChecked: true,
+                  buildPdfBytes: async () => {
+                    const doc = await buildAgingPdfDoc();
+                    return jsPdfDocToUint8Array(doc);
+                  },
+                },
+              ],
+            });
+          }}
+        >
+          <MessageCircle className="w-4 h-4 mr-2 text-emerald-600" />
+          Send via WhatsApp
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={exportExcel}>
           <FileSpreadsheet className="w-4 h-4 mr-2" />
           Download Excel
@@ -295,5 +327,11 @@ export function VendorAgingReport() {
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+
+    <ShareWhatsAppDialog
+      payload={whatsappPayload}
+      onClose={closeWhatsAppShare}
+    />
+    </>
   );
 }

@@ -22,6 +22,11 @@ import { handleSupabaseError } from "@/lib/supabaseErrorHandler";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { CopyValue } from "@/components/ui/CopyValue";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 
 interface StatementsTabProps {
   initialScope?: "all" | "cash" | "bank" | "party";
@@ -39,7 +44,8 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
   const { clients } = useClients();
   const { vendors } = useVendors();
   const { data: agency } = useAgency();
-  const { getBrandingAsync } = useAgencyBranding();
+  const { branding: liveBranding, getBrandingAsync } = useAgencyBranding();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   // Set default bank or party if available
   React.useEffect(() => {
@@ -156,85 +162,89 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
     };
   }, [statementRows]);
 
+  const buildStatementPdfDoc = async () => {
+    const branding = await getBrandingAsync();
+    const primaryRgb = hexToRgb(branding.brandColor);
+    const contrastRgb = getContrastTextRgb(primaryRgb);
+    const doc = new jsPDF("portrait", "mm", "a4");
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    doc.setFillColor(...primaryRgb);
+    doc.rect(0, 0, pageWidth, 4, "F");
+
+    let leftX = 14;
+    if (branding.logo) {
+      const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
+      if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    doc.text(branding.agencyName, leftX, 15);
+
+    const contactParts = formatBrandingContactParts(branding);
+    let nextY = 21;
+    if (contactParts.length > 0) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(doc.splitTextToSize(contactParts.join("  |  "), 170).slice(0, 1), leftX, nextY);
+      nextY += 6;
+    }
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(30, 41, 59);
+    doc.text(scopeMetadata.title, 14, Math.max(nextY, 26));
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Period: ${dateRange.start} to ${dateRange.end} | Generated: ${format(new Date(), "PPpp")}`, 14, Math.max(nextY + 5, 31));
+
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `Opening Balance: PKR ${totals.opening.toLocaleString()}  |  Total In: PKR ${totals.totDebit.toLocaleString()}  |  Total Out: PKR ${totals.totCredit.toLocaleString()}  |  Closing: PKR ${totals.closing.toLocaleString()}`,
+      14,
+      Math.max(nextY + 11, 37)
+    );
+
+    const tableData = statementRows.map((r) => [
+      r.date,
+      r.ref,
+      r.description,
+      r.methodOrAccount,
+      r.debit > 0 ? `PKR ${r.debit.toLocaleString()}` : "-",
+      r.credit > 0 ? `PKR ${r.credit.toLocaleString()}` : "-",
+      `PKR ${(r.runningBalance || 0).toLocaleString()}`,
+    ]);
+
+    autoTable(doc, {
+      head: [["Date", "Ref/PNR", "Description", "Method/Account", "Debit", "Credit", "Balance"]],
+      body: tableData,
+      startY: Math.max(nextY + 15, 41),
+      styles: { fontSize: 8, cellPadding: 2 },
+      headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
+    });
+
+    const pageCount = doc.getNumberOfPages();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    for (let i = 1; i <= pageCount; i += 1) {
+      doc.setPage(i);
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`${branding.agencyName} • Financial Statement`, 14, pageHeight - 7);
+      doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
+    }
+
+    return doc;
+  };
+
   // Export PDF with full official header preserved
   const handleExportPDF = async () => {
     try {
-      const branding = await getBrandingAsync();
-      const primaryRgb = hexToRgb(branding.brandColor);
-      const contrastRgb = getContrastTextRgb(primaryRgb);
-      const doc = new jsPDF("portrait", "mm", "a4");
-      const pageWidth = doc.internal.pageSize.getWidth();
-
-      doc.setFillColor(...primaryRgb);
-      doc.rect(0, 0, pageWidth, 4, "F");
-
-      let leftX = 14;
-      if (branding.logo) {
-        const logoRes = drawBrandLogo(doc, branding.logo, 14, 7, 14, 14, "left");
-        if (logoRes.rendered) leftX = 14 + logoRes.width + 3;
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.setTextColor(15, 23, 42);
-      doc.text(branding.agencyName, leftX, 15);
-
-      const contactParts = formatBrandingContactParts(branding);
-      let nextY = 21;
-      if (contactParts.length > 0) {
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(doc.splitTextToSize(contactParts.join("  |  "), 170).slice(0, 1), leftX, nextY);
-        nextY += 6;
-      }
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(30, 41, 59);
-      doc.text(scopeMetadata.title, 14, Math.max(nextY, 26));
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Period: ${dateRange.start} to ${dateRange.end} | Generated: ${format(new Date(), "PPpp")}`, 14, Math.max(nextY + 5, 31));
-
-      // Opening & Closing summary box
-      doc.setFontSize(9.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(
-        `Opening Balance: PKR ${totals.opening.toLocaleString()}  |  Total In: PKR ${totals.totDebit.toLocaleString()}  |  Total Out: PKR ${totals.totCredit.toLocaleString()}  |  Closing: PKR ${totals.closing.toLocaleString()}`,
-        14,
-        Math.max(nextY + 11, 37)
-      );
-
-      const tableData = statementRows.map((r) => [
-        r.date,
-        r.ref,
-        r.description,
-        r.methodOrAccount,
-        r.debit > 0 ? `PKR ${r.debit.toLocaleString()}` : "-",
-        r.credit > 0 ? `PKR ${r.credit.toLocaleString()}` : "-",
-        `PKR ${(r.runningBalance || 0).toLocaleString()}`,
-      ]);
-
-      autoTable(doc, {
-        head: [["Date", "Ref/PNR", "Description", "Method/Account", "Debit", "Credit", "Balance"]],
-        body: tableData,
-        startY: Math.max(nextY + 15, 41),
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: primaryRgb, textColor: contrastRgb },
-      });
-
-      const pageCount = doc.getNumberOfPages();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      for (let i = 1; i <= pageCount; i += 1) {
-        doc.setPage(i);
-        doc.setFontSize(7.5);
-        doc.setTextColor(148, 163, 184);
-        doc.text(`${branding.agencyName} • Financial Statement`, 14, pageHeight - 7);
-        doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, pageHeight - 7, { align: "right" });
-      }
-
+      const doc = await buildStatementPdfDoc();
       openPdfInNewTab(doc, `Statement_${scopeType}_${format(new Date(), "yyyyMMdd")}.pdf`);
       toast.success("Statement PDF opened in a new tab");
     } catch (err: unknown) {
@@ -323,8 +333,8 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
               />
             </div>
 
-            {/* Right: Export PDF */}
-            <div className="flex items-center justify-end shrink-0">
+            {/* Right: Export PDF & WhatsApp */}
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
               <Button
                 variant="outline"
                 size="sm"
@@ -334,6 +344,41 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
                 <Download className="w-3.5 h-3.5" />
                 <span>Export PDF</span>
               </Button>
+              <ShareWhatsAppButton
+                mode="button"
+                onClick={() => {
+                  const selectedPartyObj =
+                    scopeType === "party"
+                      ? (partyType === "client" ? clients : vendors).find(
+                          (p: any) => p.id === selectedPartyId
+                        )
+                      : null;
+                  const dateTag = format(new Date(), "yyyyMMdd");
+                  openWhatsAppShare({
+                    documentLabel: scopeMetadata.title,
+                    documentType: "statement",
+                    documentNumber: `${dateRange.start || "All"}-to-${dateRange.end || "All"}`,
+                    defaultPhone: selectedPartyObj?.whatsapp || selectedPartyObj?.phone || "",
+                    recipientName: selectedPartyObj?.name || undefined,
+                    extraMessageLine: `Period: ${dateRange.start || "All"} to ${dateRange.end || "All"}`,
+                    attachments: [
+                      {
+                        key: "statement_pdf",
+                        label: "Account Statement PDF",
+                        fileName: buildCleanDocumentFilename(
+                          "Statement",
+                          selectedPartyObj?.name || `${scopeType}-${dateTag}`
+                        ),
+                        defaultChecked: true,
+                        buildPdfBytes: async () => {
+                          const doc = await buildStatementPdfDoc();
+                          return jsPdfDocToUint8Array(doc);
+                        },
+                      },
+                    ],
+                  });
+                }}
+              />
             </div>
           </div>
         </div>
@@ -341,7 +386,7 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
         {/* 2. Simplified Statement Header (Agency name & Statement Period) */}
         <div className="py-2.5 px-3 sm:px-4 border-b bg-muted/5 flex items-center justify-between gap-3">
           <h2 className="text-sm sm:text-base font-bold text-foreground">
-            {agency?.agency_name || "TAMS Pro Travel Agency"}
+            {liveBranding.agencyName || agency?.agency_name || "Agency Statement"}
           </h2>
           <div className="text-right text-xs">
             <span className="text-muted-foreground mr-1.5">Period:</span>
@@ -483,6 +528,11 @@ export function StatementsTab({ initialScope = "all", initialPartyId }: Statemen
           <span>Page 1 of 1 • All figures in PKR</span>
         </div>
       </Card>
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
+      />
     </div>
   );
 }

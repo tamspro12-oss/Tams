@@ -48,12 +48,17 @@ import { useQuotations, type Quotation } from "@/hooks/useQuotations";
 import { useClients } from "@/hooks/useStorage";
 import { useAgency } from "@/hooks/useAgency";
 import { useAgencyBranding } from "@/hooks/useAgencyBranding";
-import { downloadQuotationPdf, quotationPdfBase64 } from "@/lib/quotationPdf";
+import { buildQuotationPdf, downloadQuotationPdf, quotationPdfBase64 } from "@/lib/quotationPdf";
 import { createQuotationEmailBody } from "@/lib/emailService";
 import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   DateRangeFilter,
   type DateRangeFilterValue,
@@ -81,6 +86,7 @@ const statusColors: Record<string, string> = {
 export default function Quotations() {
   const navigate = useNavigate();
   const { quotations = [], isLoading, updateQuotation, deleteQuotation } = useQuotations();
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
   const { clients = [] } = useClients();
   const { data: agency } = useAgency();
   const { getBrandingAsync } = useAgencyBranding();
@@ -282,6 +288,39 @@ export default function Quotations() {
         return { pdfBase64, htmlBody };
       },
       onSentSuccess: () => {
+        if (q.status === "draft") {
+          updateQuotation.mutate(buildStatusUpdate(q, "sent"));
+        }
+      },
+    });
+  };
+
+  const handleWhatsApp = (q: Quotation) => {
+    const qNo = q.quotation_number || "Quotation";
+    const serviceLabel = `${getServiceDisplayLabel(q.service_type)}${q.title ? ` — ${q.title}` : ""}`;
+    openWhatsAppShare({
+      documentLabel: `Quotation ${qNo} — ${q.client_name}`,
+      documentType: "quotation",
+      documentNumber: qNo,
+      defaultPhone: q.client_phone || "",
+      recipientName: q.client_name,
+      amount: Number(q.total) || 0,
+      currency: q.currency || "PKR",
+      extraMessageLine: `Service: ${serviceLabel}`,
+      attachments: [
+        {
+          key: "quotation_pdf",
+          label: "Quotation PDF",
+          fileName: buildCleanDocumentFilename("Quotation", qNo),
+          defaultChecked: true,
+          buildPdfBytes: async () => {
+            const branding = await getBrandingAsync();
+            const doc = buildQuotationPdf(q, { branding });
+            return jsPdfDocToUint8Array(doc);
+          },
+        },
+      ],
+      onSharedSuccess: () => {
         if (q.status === "draft") {
           updateQuotation.mutate(buildStatusUpdate(q, "sent"));
         }
@@ -665,6 +704,12 @@ export default function Quotations() {
                               <Mail className="w-3.5 h-3.5" />
                             </Button>
 
+                            <ShareWhatsAppButton
+                              mode="icon"
+                              ariaLabel={`Send quotation ${q.quotation_number} via WhatsApp`}
+                              onClick={() => handleWhatsApp(q)}
+                            />
+
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button
@@ -801,6 +846,12 @@ export default function Quotations() {
                         >
                           <Mail className="w-4 h-4" />
                         </Button>
+                        <ShareWhatsAppButton
+                          mode="icon"
+                          className="h-8 w-8"
+                          ariaLabel={`Send quotation ${q.quotation_number} via WhatsApp`}
+                          onClick={() => handleWhatsApp(q)}
+                        />
                       </div>
                     </div>
                   </div>
@@ -943,6 +994,15 @@ export default function Quotations() {
                   <Mail className="w-3.5 h-3.5" />
                   <span>Send by email</span>
                 </Button>
+                <ShareWhatsAppButton
+                  mode="button"
+                  label="Send via WhatsApp"
+                  onClick={() => {
+                    const q = previewQ;
+                    setPreviewQ(null);
+                    handleWhatsApp(q);
+                  }}
+                />
               </>
             )}
           </DialogFooter>
@@ -952,6 +1012,11 @@ export default function Quotations() {
       <SendDocumentEmailDialog
         payload={emailPayload}
         onClose={() => setEmailPayload(null)}
+      />
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
       />
     </div>
   );

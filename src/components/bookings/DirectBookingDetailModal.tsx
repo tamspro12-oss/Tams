@@ -48,6 +48,11 @@ import {
   SendDocumentEmailDialog,
   type DocumentEmailPayload,
 } from "@/components/SendDocumentEmailDialog";
+import { ShareWhatsAppDialog } from "@/components/ShareWhatsAppDialog";
+import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { useShareDocument } from "@/hooks/useShareDocument";
+import { jsPdfDocToUint8Array } from "@/lib/pdfPasswordProtect";
+import { buildCleanDocumentFilename } from "@/lib/whatsappDocumentShare";
 import {
   createBookingEmailBody,
   createVoucherEmailBody,
@@ -89,6 +94,7 @@ export function DirectBookingDetailModal({
   const [copiedPnr, setCopiedPnr] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [emailPayload, setEmailPayload] = useState<DocumentEmailPayload | null>(null);
+  const { whatsappPayload, openWhatsAppShare, closeWhatsAppShare } = useShareDocument();
 
   const { deleteClient } = useClients();
   const { vendors } = useVendors();
@@ -744,6 +750,34 @@ export function DirectBookingDetailModal({
                               <Mail className="w-3 h-3" />
                               Send by email
                             </Button>
+                            <ShareWhatsAppButton
+                              mode="button"
+                              className="h-6 text-[11px] px-2"
+                              onClick={() => {
+                                const vNo = v.voucher_number || "Voucher";
+                                const vLabel = `${v.voucher_type || "Travel"} Voucher`;
+                                openWhatsAppShare({
+                                  documentLabel: `${vLabel} (${vNo})`,
+                                  documentType: "voucher",
+                                  documentNumber: vNo,
+                                  defaultPhone: client.whatsapp || client.phone || client.contact_number || "",
+                                  recipientName: v.passenger_name || client.name,
+                                  attachments: [
+                                    {
+                                      key: "voucher_pdf",
+                                      label: vLabel,
+                                      fileName: buildCleanDocumentFilename("Voucher", vNo),
+                                      defaultChecked: true,
+                                      buildPdfBytes: async () => {
+                                        const branding = await getBrandingAsync();
+                                        const doc = generateVoucherPdf(v, { branding });
+                                        return jsPdfDocToUint8Array(doc);
+                                      },
+                                    },
+                                  ],
+                                });
+                              }}
+                            />
                           </div>
                         </div>
                       ))
@@ -823,6 +857,11 @@ export function DirectBookingDetailModal({
       <SendDocumentEmailDialog
         payload={emailPayload}
         onClose={() => setEmailPayload(null)}
+      />
+
+      <ShareWhatsAppDialog
+        payload={whatsappPayload}
+        onClose={closeWhatsAppShare}
       />
     </>
   );
